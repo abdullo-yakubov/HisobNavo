@@ -7,6 +7,9 @@ using Microsoft.AspNetCore.HttpOverrides;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Largest legitimate body is a 5 MB Excel import; reject anything bigger before it is buffered.
+builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = builder.Configuration.GetValue("Limits:MaxRequestBodyBytes", 8L * 1024 * 1024));
+
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration, builder.Configuration.GetValue("BackgroundJobs:Enabled", true));
 builder.Services.AddJwtAuth(builder.Configuration);
@@ -39,8 +42,10 @@ app.UseBlazorFrameworkFiles();
 app.UseStaticFiles();
 
 app.UseRouting();
-app.UseRateLimiter();
+// After authentication so per-user partitions see the JWT subject; before the tenant lookup so throttled
+// requests never reach the database.
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseMiddleware<CurrentUserMiddleware>();
 app.UseAuthorization();
 
@@ -54,6 +59,7 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = c => c
 
 var api = app.MapGroup("/api/v1").RequireAuthorization();
 api.MapAuth().MapShop().MapLedger().MapSales().MapInventory().MapSuppliers().MapReports().MapPlatform().MapTelegramWebhook();
+app.MapPartnerApi();
 app.Map("/api/{**rest}", () => Results.NotFound()).AllowAnonymous().ExcludeFromDescription();
 
 app.MapFallbackToFile("index.html");

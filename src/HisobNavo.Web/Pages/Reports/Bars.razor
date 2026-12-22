@@ -2,12 +2,12 @@
 @if (Items.Count > 0)
 {
     var max = Math.Max(Items.Max(i => i.Value), 0.01m);
-    <div class="card" role="img" aria-label="chart" style="display:flex;align-items:flex-end;gap:2px;height:140px;overflow-x:auto">
+    <div class="card bars" role="img" aria-label="chart">
         @foreach (var (label, value) in Items)
         {
-            <div style="flex:1 0 14px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%" title="@label: @Fmt.Amount(value)">
-                <div style="width:100%;background:var(--royal,#2f5bea);border-radius:3px 3px 0 0;height:@((int)Math.Round(value / max * 100m))%;min-height:@(value > 0 ? 2 : 0)px"></div>
-                <small class="muted" style="font-size:.6rem">@label</small>
+            <div class="bar-col" title="@label: @Fmt.Amount(value)">
+                <div class="bar" style="height:@((int)Math.Round(value / max * 100m))%;min-height:@(value > 0 ? 2 : 0)px"></div>
+                <small class="muted">@label</small>
             </div>
         }
     </div>

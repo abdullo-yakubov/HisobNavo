@@ -22,15 +22,15 @@ public sealed class AuthService(
     ICurrentUser current,
     IFeatureGate features)
 {
-    public const int MinPasswordLength = 8;
+    public const int MinPasswordLength = PasswordPolicy.MinLength;
     public static readonly TimeSpan RefreshLifetime = TimeSpan.FromDays(30);
 
     /// <summary>Creates a shop with sensible defaults (main branch, warehouse, cash/bank accounts, payment methods) and its owner.</summary>
     public async Task<TokenResponse> RegisterAsync(RegisterRequest request, CancellationToken ct)
     {
-        ValidatePassword(request.Password);
         var now = clock.UtcNow;
         var phone = Phone.Normalize(request.Phone);
+        PasswordPolicy.Ensure(request.Password, phone);
         if (await db.Users.AnyAsync(u => u.Phone == phone, ct))
         {
             throw DomainException.Conflict(ErrorCodes.PhoneTaken);
@@ -162,8 +162,8 @@ public sealed class AuthService(
 
     public async Task ChangePasswordAsync(ChangePasswordRequest request, CancellationToken ct)
     {
-        ValidatePassword(request.NewPassword);
         var user = await db.Users.FirstAsync(u => u.Id == current.UserId, ct);
+        PasswordPolicy.Ensure(request.NewPassword, user.Phone);
         if (hasher.VerifyHashedPassword(user, user.PasswordHash, request.CurrentPassword ?? string.Empty) == PasswordVerificationResult.Failed)
         {
             throw new DomainException(ErrorCodes.InvalidCredentials);
@@ -203,13 +203,7 @@ public sealed class AuthService(
         await db.SaveChangesAsync(ct);
     }
 
-    public static void ValidatePassword(string? password)
-    {
-        if (password is null || password.Length < MinPasswordLength || password.Length > 128)
-        {
-            throw new DomainException(ErrorCodes.PasswordTooShort);
-        }
-    }
+    public static void ValidatePassword(string? password, string? phone = null) => PasswordPolicy.Ensure(password, phone);
 
     public static string HashToken(string? token) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token ?? string.Empty)));

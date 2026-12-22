@@ -19,3 +19,8 @@ window.hn = {
   print: () => window.print(),
   setLang: (lang) => { document.documentElement.lang = lang; },
 };
+
+// Registered here rather than in an inline <script> so the Content-Security-Policy needs no extra hash.
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('service-worker.js', { updateViaCache: 'none' });
+}

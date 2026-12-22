@@ -5,6 +5,7 @@ using HisobNavo.Api.Hosting;
 using HisobNavo.Application.Assistant;
 using HisobNavo.Application.Billing;
 using HisobNavo.Application.Data;
+using HisobNavo.Application.Partner;
 using HisobNavo.Application.Reports;
 using HisobNavo.Application.Support;
 using HisobNavo.Application.Sync;
@@ -79,6 +80,12 @@ public static class PlatformEndpoints
         sp.MapGet("/admin", async (bool? includeClosed, SupportService s, CancellationToken ct) => TypedResults.Ok(await s.AdminListAsync(includeClosed ?? false, ct)));
         sp.MapPost("/admin/{id:guid}/reply", async (Guid id, SupportReplyRequest r, SupportService s, CancellationToken ct) => TypedResults.Ok(await s.ReplyAsync(id, r, ct)));
         sp.MapPost("/admin/{id:guid}/close", async (Guid id, SupportService s, CancellationToken ct) => { await s.AdminCloseAsync(id, ct); return TypedResults.NoContent(); });
+
+        // Owner-managed partner API keys; the secret is returned only by the create call.
+        var pk = api.MapGroup("/partner-keys").WithTags("Partner API keys");
+        pk.MapGet("/", async (PartnerKeyService s, CancellationToken ct) => TypedResults.Ok(await s.ListAsync(ct)));
+        pk.MapPost("/", async (CreateApiKeyRequest r, PartnerKeyService s, CancellationToken ct) => TypedResults.Ok(await s.CreateAsync(r, ct)));
+        pk.MapPost("/{id:guid}/revoke", async (Guid id, PartnerKeyService s, CancellationToken ct) => { await s.RevokeAsync(id, ct); return TypedResults.NoContent(); });
 
         var b = api.MapGroup("/billing").WithTags("Billing");
         b.MapGet("/plans", () => TypedResults.Ok(BillingService.Plans())).AllowAnonymous();

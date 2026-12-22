@@ -14,10 +14,10 @@
     </div>
     @if (tab != "aging")
     {
-        <div class="row" style="overflow-x:auto">
+        <div class="segmented" role="group" aria-label="@T("common.period")">
             @foreach (var p in Periods)
             {
-                <button type="button" class="chip @(period == p ? "info" : "")" @onclick="() => SetPeriodAsync(p)">@T("rep.period." + p)</button>
+                <button type="button" class="@(period == p ? "active" : "")" aria-pressed="@(period == p ? "true" : "false")" @onclick="() => SetPeriodAsync(p)">@T("rep.period." + p)</button>
             }
         </div>
         @if (period == "custom")
@@ -113,7 +113,8 @@
                 break;
 
             case "daily":
-                <Bars Items="daily.Select(d => (Fmt.Date(d.Date)[..5], d.Sales)).ToList()" />
+                <AreaChart Points="daily.Select(d => (Fmt.Date(d.Date)[..5], d.Sales)).ToList()" Compare="daily.Select(d => (Fmt.Date(d.Date)[..5], d.Repayments)).ToList()" AriaLabel="@T("rep.tab.daily")" Format="Money" />
+                <div class="chart-legend small muted"><span><i class="swatch"></i>@T("chart.sales")</span><span><i class="swatch compare"></i>@T("chart.repayments")</span></div>
                 <div class="table-wrap">
                     <table>
                         <thead><tr><th>@T("common.date")</th><th class="num">@T("rep.sales")</th><th class="num">@T("rep.repayments")</th><th class="num">@T("rep.debt_issued")</th><th class="num">@T("rep.expenses")</th></tr></thead>

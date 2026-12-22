@@ -56,6 +56,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<SupportTicket> SupportTickets => Set<SupportTicket>();
+    public DbSet<PartnerApiKey> PartnerApiKeys => Set<PartnerApiKey>();
     public DbSet<SyncCommand> SyncCommands => Set<SyncCommand>();
     public DbSet<AssistantQuery> AssistantQueries => Set<AssistantQuery>();
 

@@ -52,20 +52,22 @@ public sealed class TelegramBotService(IAppDbContext db, IClock clock, IAuditWri
         }
 
         var text = msg.Text?.Trim() ?? string.Empty;
-        var (command, arg) = SplitCommand(text);
+        var (command, arg) = SplitCommand(MenuCommand(text) ?? text);
+        var linked = state.Stage == ChatStage.Linked;
+        var menu = linked ? MainKeyboard(lang) : null;
         switch (command)
         {
             case "/start":
                 return arg is null ? (BotTexts.Get(lang, "welcome"), null) : await CodeAsync(state, arg, now, ct);
             case "/balance":
-                return (await BalanceAsync(state.ChatId, lang, ct), null);
+                return (await BalanceAsync(state.ChatId, lang, ct), menu);
             case "/history":
-                return (await HistoryAsync(state.ChatId, lang, ct), null);
+                return (await HistoryAsync(state.ChatId, lang, ct), menu);
             case "/language":
                 if (arg is not null && Languages.Supported.Contains(arg.ToLowerInvariant()))
                 {
                     state.SetLanguage(arg.ToLowerInvariant(), now);
-                    return (BotTexts.Get(state.Language, "language_set"), null);
+                    return (BotTexts.Get(state.Language, "language_set"), linked ? MainKeyboard(state.Language) : null);
                 }
 
                 return (BotTexts.Get(lang, "language_choose"), null);
@@ -76,16 +78,16 @@ public sealed class TelegramBotService(IAppDbContext db, IClock clock, IAuditWri
                 }
 
                 state.Reset(now);
-                return (BotTexts.Get(lang, "stopped"), null);
+                return (BotTexts.Get(lang, "stopped"), RemoveKeyboard);
             case "/help":
-                return (BotTexts.Get(lang, "help"), null);
+                return (BotTexts.Get(lang, "help"), menu);
             default:
                 if (LooksLikeCode(text))
                 {
                     return await CodeAsync(state, text, now, ct);
                 }
 
-                return (BotTexts.Get(lang, state.Stage == ChatStage.Linked ? "help" : "welcome"), null);
+                return (BotTexts.Get(lang, linked ? "help" : "welcome"), menu);
         }
     }
 
@@ -142,7 +144,7 @@ public sealed class TelegramBotService(IAppDbContext db, IClock clock, IAuditWri
         state.MarkLinked(now);
         var shopName = await db.Shops.Where(s => s.Id == link.ShopId).Select(s => s.Name).FirstAsync(ct);
         audit.Write(AuditActions.TelegramLinked, nameof(Customer), customer.Id, new { link.Id }, link.ShopId);
-        return (BotTexts.Get(lang, "linked", shopName), RemoveKeyboard);
+        return (BotTexts.Get(lang, "linked", shopName), MainKeyboard(lang));
     }
 
     private async Task<string> BalanceAsync(long chatId, string lang, CancellationToken ct)
@@ -214,6 +216,46 @@ public sealed class TelegramBotService(IAppDbContext db, IClock clock, IAuditWri
     }
 
     private static bool LooksLikeCode(string text) => text.Length == 8 && text.All(char.IsLetterOrDigit);
+
+    /// <summary>Menu button labels map to commands in every language, so a keyboard sent before a language switch keeps working.</summary>
+    internal static string? MenuCommand(string text)
+    {
+        if (text.Length == 0 || text.StartsWith('/'))
+        {
+            return null;
+        }
+
+        foreach (var texts in BotTexts.All.Values)
+        {
+            foreach (var (key, command) in MenuButtons)
+            {
+                if (string.Equals(texts[key], text, StringComparison.Ordinal))
+                {
+                    return command;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static readonly (string Key, string Command)[] MenuButtons =
+    [
+        ("menu_balance", "/balance"),
+        ("menu_history", "/history"),
+        ("menu_help", "/help"),
+    ];
+
+    private static object MainKeyboard(string lang) => new
+    {
+        keyboard = new[]
+        {
+            new[] { new { text = BotTexts.Get(lang, "menu_balance") }, new { text = BotTexts.Get(lang, "menu_history") } },
+            new[] { new { text = BotTexts.Get(lang, "menu_help") } },
+        },
+        resize_keyboard = true,
+        is_persistent = true,
+    };
 
     private static object PhoneKeyboard(string lang) => new
     {

@@ -1,0 +1,69 @@
+@using System.Globalization
+@using System.Text
+@* Dependency-free SVG area chart: primary series as a gradient area, optional comparison series as a dashed line. *@
+@if (Points.Count > 1)
+{
+    <div class="chart">
+        <svg class="chart-svg" viewBox="0 0 @W @H" role="img" aria-label="@AriaLabel">
+            <defs>
+                <linearGradient id="@gradientId" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" class="chart-stop-top" />
+                    <stop offset="100%" class="chart-stop-bottom" />
+                </linearGradient>
+            </defs>
+            @for (var g = 1; g <= 3; g++)
+            {
+                var y = Fmt2(Top + (Bottom - Top) * g / 3.0);
+                <line class="chart-grid" x1="0" x2="@W" y1="@y" y2="@y" />
+            }
+            <path class="chart-area" d="@AreaPath" fill="@GradientRef" />
+            <path class="chart-line" d="@LinePath(Points)" pathLength="1" />
+            @if (Compare is { Count: > 1 })
+            {
+                <path class="chart-line compare" d="@LinePath(Compare)" />
+            }
+            <circle class="chart-dot" cx="@Fmt2(X(Points.Count - 1))" cy="@Fmt2(Y(Points[^1].Value))" r="4" />
+        </svg>
+        <div class="chart-max small muted">@MaxLabel</div>
+        <div class="chart-axis small muted">
+            <span>@Points[0].Label</span>
+            <span>@Points[Points.Count / 2].Label</span>
+            <span>@Points[^1].Label</span>
+        </div>
+    </div>
+}
+
+@code {
+    private const double W = 320, H = 120, Top = 10, Bottom = 112;
+    private readonly string gradientId = "g" + Guid.NewGuid().ToString("N")[..8];
+
+    [Parameter] public IReadOnlyList<(string Label, decimal Value)> Points { get; set; } = [];
+    [Parameter] public IReadOnlyList<(string Label, decimal Value)>? Compare { get; set; }
+    [Parameter] public string AriaLabel { get; set; } = "chart";
+    [Parameter] public Func<decimal, string>? Format { get; set; }
+
+    private string GradientRef => "url(#" + gradientId + ")";
+
+    private decimal Max => Math.Max(0.01m, Math.Max(Points.Max(p => p.Value), Compare is { Count: > 0 } c ? c.Max(p => p.Value) : 0));
+
+    private string MaxLabel => Format?.Invoke(Max) ?? Max.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private double X(int i) => Points.Count == 1 ? W / 2 : i * W / (Points.Count - 1);
+
+    private double Y(decimal v) => Bottom - (double)(Math.Max(0, v) / Max) * (Bottom - Top);
+
+    private string LinePath(IReadOnlyList<(string Label, decimal Value)> series)
+    {
+        var sb = new StringBuilder();
+        for (var i = 0; i < series.Count && i < Points.Count; i++)
+        {
+            sb.Append(i == 0 ? 'M' : 'L').Append(Fmt2(X(i))).Append(',').Append(Fmt2(Y(series[i].Value)));
+        }
+
+        return sb.ToString();
+    }
+
+    private string AreaPath => LinePath(Points) + "L" + Fmt2(W) + "," + Fmt2(Bottom) + "L0," + Fmt2(Bottom) + "Z";
+
+    private static string Fmt2(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+}

@@ -31,6 +31,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("BackgroundJobs:Enabled", "false");
         builder.UseSetting("Telegram:Mode", "Disabled");
         builder.UseSetting("RateLimiting:AuthPerMinute", "1000");
+        // All test clients share one remote address, so the per-IP baseline would throttle the suite.
+        builder.UseSetting("RateLimiting:ApiPerMinute", "100000");
     }
 
     public async Task InitializeAsync()

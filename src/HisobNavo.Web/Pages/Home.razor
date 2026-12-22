@@ -3,7 +3,7 @@
 
 <PageTitle>HisobNavo</PageTitle>
 <PageHeader Title="@(Auth.Me?.ShopName ?? "HisobNavo")">
-    <a class="icon-btn" href="notifications" aria-label="@T("more.notifications")">🔔</a>
+    <a class="icon-btn" href="notifications" aria-label="@T("more.notifications")"><Icon Name="bell" /></a>
 </PageHeader>
 <div class="content stack">
     <ErrorBanner Message="@Error" />
@@ -41,6 +41,30 @@
             <Kpi Label="@T("dash.deductions")" Value="@Money(data.DeductionsToday)" />
             <Kpi Label="@T("dash.expenses")" Value="@Money(data.ExpensesToday)" />
         </section>
+        @if (trend is { Count: > 1 })
+        {
+            <section class="card">
+                <div class="row" style="align-items:flex-start">
+                    <span class="grow">
+                        <h2>@T("dash.trend_title")</h2>
+                        <span class="num" style="font-size:1.25rem">@Money(trend.Skip(trend.Count - 7).Sum(p => p.Sales))</span>
+                        <small class="muted"> · 7 @T("credit.days")</small>
+                    </span>
+                    @if (WeekChange is { } change)
+                    {
+                        <span class="chip @(change >= 0 ? "ok" : "bad")" title="@T("dash.trend_vs")">
+                            <Icon Name="@(change >= 0 ? "trend-up" : "trend-down")" Size="14" Stroke="2.4" />
+                            @(change >= 0 ? "+" : "−")@Math.Abs(change)%
+                        </span>
+                    }
+                </div>
+                <AreaChart Points="SalesPoints" Compare="RepaymentPoints" AriaLabel="@T("dash.trend_title")" Format="Money" />
+                <div class="chart-legend small muted">
+                    <span><i class="swatch"></i>@T("chart.sales")</span>
+                    <span><i class="swatch compare"></i>@T("chart.repayments")</span>
+                </div>
+            </section>
+        }
         @if (data.LowStockCount > 0 || data.ExpiringSoonCount > 0 || data.DeadNotifications > 0)
         {
             <section class="stack">
@@ -85,7 +109,23 @@
 
 @code {
     private DashboardDto? data;
+    private List<DailyPointDto>? trend;
     private bool fromCache;
+
+    private List<(string Label, decimal Value)> SalesPoints => trend!.Select(p => (Fmt.Date(p.Date)[..5], p.Sales)).ToList();
+    private List<(string Label, decimal Value)> RepaymentPoints => trend!.Select(p => (Fmt.Date(p.Date)[..5], p.Repayments)).ToList();
+
+    /// <summary>Sales of the last 7 days vs the 7 days before, in whole percent; null when there is no base.</summary>
+    private int? WeekChange
+    {
+        get
+        {
+            if (trend is not { Count: 14 }) return null;
+            var prev = trend.Take(7).Sum(p => p.Sales);
+            var last = trend.Skip(7).Sum(p => p.Sales);
+            return prev == 0 ? null : (int)Math.Round((last - prev) / prev * 100m, MidpointRounding.AwayFromZero);
+        }
+    }
 
     protected override Task OnInitializedAsync() => LoadAsync(async () =>
     {
@@ -95,5 +135,10 @@
         }
 
         (data, fromCache) = await Cache.LoadAsync("dashboard", () => Api.GetAsync<DashboardDto>("reports/dashboard"));
+        if (data is not null && Can("ReportsFull"))
+        {
+            var range = $"reports/daily?from={Q(data.Date.AddDays(-13))}&to={Q(data.Date)}";
+            (trend, _) = await Cache.LoadAsync("dashboard.trend", () => Api.GetAsync<List<DailyPointDto>>(range));
+        }
     });
 }

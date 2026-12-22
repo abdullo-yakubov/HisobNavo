@@ -178,6 +178,7 @@ internal static class ModelConfiguration
         Fk<SyncCommand, User>(b, nameof(SyncCommand.UserId));
         Fk<SupportTicket, User>(b, nameof(SupportTicket.CreatedBy));
         Fk<SupportTicket, User>(b, nameof(SupportTicket.RepliedBy));
+        Fk<PartnerApiKey, User>(b, nameof(PartnerApiKey.CreatedBy));
     }
 
     private static void ConfigureIndexes(ModelBuilder b)
@@ -235,6 +236,11 @@ internal static class ModelConfiguration
         b.Entity<SupportTicket>().Property(x => x.Subject).HasMaxLength(SupportTicket.SubjectMaxLength);
         b.Entity<SupportTicket>().Property(x => x.Message).HasMaxLength(SupportTicket.MessageMaxLength);
         b.Entity<SupportTicket>().Property(x => x.Reply).HasMaxLength(SupportTicket.MessageMaxLength);
+        b.Entity<PartnerApiKey>().HasIndex(x => x.KeyHash).IsUnique();
+        b.Entity<PartnerApiKey>().HasIndex(x => new { x.ShopId, x.CreatedAt });
+        b.Entity<PartnerApiKey>().Property(x => x.Name).HasMaxLength(PartnerApiKey.NameMaxLength);
+        b.Entity<PartnerApiKey>().Property(x => x.Prefix).HasMaxLength(16);
+        b.Entity<PartnerApiKey>().Property(x => x.KeyHash).HasMaxLength(64);
         b.Entity<Subscription>().HasIndex(x => x.ShopId).IsUnique();
         b.Entity<SyncCommand>().HasIndex(x => new { x.ShopId, x.DeviceId, x.ClientCommandId }).IsUnique();
 

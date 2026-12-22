@@ -6,7 +6,7 @@
 <PageHeader Title="@(customer?.Name ?? T("debts.title"))" Back="debts">
     @if (customer is not null && Can("CustomersManage") && !customer.IsArchived)
     {
-        <a class="icon-btn" href="debts/@Id/edit" aria-label="@T("common.edit")">✎</a>
+        <a class="icon-btn" href="debts/@Id/edit" aria-label="@T("common.edit")"><Icon Name="edit" Size="20" /></a>
     }
 </PageHeader>
 <div class="content stack">
@@ -30,7 +30,7 @@
             </div>
             @if (customer.Phone is not null)
             {
-                <a class="small" style="color:#fff" href="tel:@customer.Phone">📞 @customer.Phone</a>
+                <a class="small" style="color:#fff" href="tel:@customer.Phone"><Icon Name="phone" Size="14" Class="i-inline" /> @customer.Phone</a>
             }
         </section>
 
@@ -41,14 +41,19 @@
         else if (Can("OperationsCreate"))
         {
             <div class="btn-row">
-                <button type="button" class="btn danger grow" @onclick='() => OpenOperation("DebtIssue")'>➕ @T("debts.give")</button>
-                <button type="button" class="btn success grow" @onclick='() => OpenOperation("DebtRepayment")'>➖ @T("debts.pay")</button>
+                <button type="button" class="btn danger grow" @onclick='() => OpenOperation("DebtIssue")'><Icon Name="plus" Size="20" /> @T("debts.give")</button>
+                <button type="button" class="btn success grow" @onclick='() => OpenOperation("DebtRepayment")'><Icon Name="minus" Size="20" /> @T("debts.pay")</button>
             </div>
+        }
+
+        @if (credit is not null)
+        {
+            <CreditScoreCard Credit="credit" />
         }
 
         <section class="card stack">
             <div class="row">
-                <span class="grow">✈ Telegram</span>
+                <span class="grow"><Icon Name="send" Size="18" Class="i-inline" /> Telegram</span>
                 <span class="chip @(customer.TelegramLinked ? "ok" : "")">@(customer.TelegramLinked ? T("debts.telegram_linked") : "—")</span>
             </div>
             @if (customer.LastReminderAt is { } last)
@@ -202,6 +207,7 @@
     private DateTime? from;
     private DateTime? to;
     private TelegramInviteResponse? invite;
+    private CustomerCreditDto? credit;
 
     private string? opKind;
     private decimal? amount;
@@ -259,6 +265,7 @@
         if (from is { } f) query.Add($"from={Fmt.Iso(DateOnly.FromDateTime(f))}");
         if (to is { } t) query.Add($"to={Fmt.Iso(DateOnly.FromDateTime(t))}");
         statement = await Api.GetAsync<CustomerStatement>($"customers/{Id}/statement?{string.Join('&', query)}");
+        credit = await Api.GetAsync<CustomerCreditDto>($"customers/{Id}/credit");
     }
 
     private Task LoadStatementAsync() => RunAsync(FetchStatementAsync);

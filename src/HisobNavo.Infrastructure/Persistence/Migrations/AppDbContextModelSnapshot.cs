@@ -1959,6 +1959,66 @@ namespace HisobNavo.Infrastructure.Persistence.Migrations
                     b.ToTable("invoices");
                 });
 
+            modelBuilder.Entity("HisobNavo.Domain.Platform.PartnerApiKey", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("KeyHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("key_hash");
+
+                    b.Property<DateTimeOffset?>("LastUsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_used_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Prefix")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("prefix");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shop_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_partner_api_keys");
+
+                    b.HasIndex("CreatedBy")
+                        .HasDatabaseName("ix_partner_api_keys_created_by");
+
+                    b.HasIndex("KeyHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_partner_api_keys_key_hash");
+
+                    b.HasIndex("ShopId", "CreatedAt")
+                        .HasDatabaseName("ix_partner_api_keys_shop_id_created_at");
+
+                    b.ToTable("partner_api_keys");
+                });
+
             modelBuilder.Entity("HisobNavo.Domain.Platform.Subscription", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3330,6 +3390,23 @@ namespace HisobNavo.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_invoices_shops_shop_id");
+                });
+
+            modelBuilder.Entity("HisobNavo.Domain.Platform.PartnerApiKey", b =>
+                {
+                    b.HasOne("HisobNavo.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_partner_api_keys_users_created_by");
+
+                    b.HasOne("HisobNavo.Domain.Shops.Shop", null)
+                        .WithMany()
+                        .HasForeignKey("ShopId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_partner_api_keys_shops_shop_id");
                 });
 
             modelBuilder.Entity("HisobNavo.Domain.Platform.Subscription", b =>

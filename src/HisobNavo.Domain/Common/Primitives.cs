@@ -55,6 +55,7 @@ public static class ErrorCodes
     public const string PhoneInvalid = "phone_invalid";
     public const string PhoneTaken = "phone_taken";
     public const string PasswordTooShort = "password_too_short";
+    public const string PasswordTooWeak = "password_too_weak";
     public const string InvalidCredentials = "invalid_credentials";
     public const string AccountLocked = "account_locked";
     public const string UserBlocked = "user_blocked";
@@ -131,6 +132,10 @@ public static class ErrorCodes
     public const string SupportTicketClosed = "support_ticket_closed";
     public const string SupportSubjectRequired = "support_subject_required";
     public const string SupportMessageRequired = "support_message_required";
+    public const string ApiKeyNotFound = "api_key_not_found";
+    public const string ApiKeyRevoked = "api_key_revoked";
+    public const string ApiKeyLimitReached = "api_key_limit_reached";
+    public const string ApiKeyInvalid = "api_key_invalid";
 }
 
 /// <summary>Money rules: TJS with two decimal places (dirams). Never use floating point.</summary>

@@ -1,5 +1,5 @@
 // End-to-end business flow: register, switch UI to Russian, issue and repay a debt by card,
-// create a product and attach a photo, open a shift, sell at the POS (confirming the out-of-stock dialog), check sales, search the help center and open a support ticket.
+// create a product and attach a photo, open a shift, sell at the POS (confirming the out-of-stock dialog), check sales, search the help center, open a support ticket and issue a partner API key.
 const { run, settle, randomPhone } = require('./lib');
 
 run('flow', async ({ page, step, shot, BASE }) => {
@@ -146,5 +146,25 @@ run('flow', async ({ page, step, shot, BASE }) => {
     await ticket.waitFor({ timeout: 10000 });
     if (!/Открыто/.test(await ticket.innerText())) throw new Error('new ticket is not Open');
     await shot('12-support');
+  });
+
+  await step('partner-api-key', async () => {
+    await page.goto(BASE + '/partner-api');
+    await settle(page);
+    await page.fill('form input.input', 'Бухгалтерия');
+    await page.click('form button[type=submit]');
+    const secretInput = page.locator('.secret-card input');
+    await secretInput.waitFor({ timeout: 10000 });
+    const secret = await secretInput.inputValue();
+    if (!/^hn_[0-9a-f]{64}$/.test(secret)) throw new Error('unexpected secret format');
+    // The key reads this shop's catalog (the product created earlier in the flow).
+    const res = await page.request.get(BASE + '/api/partner/v1/products', { headers: { 'X-Api-Key': secret } });
+    if (res.status() !== 200) throw new Error('partner API status ' + res.status());
+    const body = await res.json();
+    if (body.total < 1) throw new Error('partner API returned no products');
+    const card = page.locator('.api-key').filter({ hasText: 'Бухгалтерия' });
+    await card.waitFor({ timeout: 10000 });
+    if (!/Активен/.test(await card.innerText())) throw new Error('new key is not Active');
+    await shot('13-partner-api');
   });
 }, { expectedHttp: [/^http 409 POST \/api\/v1\/sales$/] });

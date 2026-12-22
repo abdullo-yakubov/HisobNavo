@@ -69,7 +69,7 @@ public sealed class ShopService(
         var user = await db.Users.FirstOrDefaultAsync(u => u.Phone == phone, ct);
         if (user is null)
         {
-            AuthService.ValidatePassword(request.TemporaryPassword);
+            AuthService.ValidatePassword(request.TemporaryPassword, phone);
             user = new User(phone, request.FullName, Languages.Tajik, now);
             user.SetPasswordHash(hasher.HashPassword(user, request.TemporaryPassword!));
             db.Users.Add(user);

@@ -65,6 +65,8 @@ public static class AuditActions
     public const string SupportTicketCreated = "support.ticket_created";
     public const string SupportTicketReplied = "support.ticket_replied";
     public const string SupportTicketClosed = "support.ticket_closed";
+    public const string ApiKeyCreated = "partner.api_key_created";
+    public const string ApiKeyRevoked = "partner.api_key_revoked";
 }
 
 public enum PlanCode
@@ -90,6 +92,7 @@ public enum PlanFeature
     Export = 9,
     Import = 10,
     Offline = 11,
+    PartnerApi = 12,
 }
 
 public sealed record PlanDefinition(PlanCode Code, decimal MonthlyPrice, int? MaxSellers, int? MaxBranches, int? MaxProducts, IReadOnlySet<PlanFeature> Features);

@@ -152,6 +152,25 @@ public sealed class CustomerService(
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>Credit score built from the debt journal; reversed entries and their reversals are ignored.</summary>
+    public async Task<CustomerCreditDto> CreditAsync(Guid id, CancellationToken ct)
+    {
+        current.Require(Permission.CustomersView);
+        var customer = await FindAsync(id, ct);
+        var shop = await db.GetShopAsync(current.ShopId, ct);
+        var rows = await db.Operations.AsNoTracking()
+            .Where(o => o.CustomerId == id && o.DebtDelta != 0)
+            .Select(o => new { o.Id, o.CreatedAt, o.DebtDelta, o.ReversedOperationId })
+            .ToListAsync(ct);
+        var reversed = rows.Where(r => r.ReversedOperationId != null).Select(r => r.ReversedOperationId!.Value).ToHashSet();
+        var history = rows.Where(r => r.ReversedOperationId == null && !reversed.Contains(r.Id))
+            .Select(r => new DebtEvent(r.CreatedAt, r.DebtDelta));
+        var limit = customer.EffectiveLimit(shop.DefaultDebtLimit);
+        var a = CreditScoring.Evaluate(history, limit, clock.UtcNow);
+        return new CustomerCreditDto(a.Score, a.Grade.ToString(), a.RecommendedLimit, limit, a.TotalBorrowed, a.TotalRepaid,
+            a.AverageDaysToRepay, a.OldestOpenDebtDays, a.DaysSinceLastRepayment, a.PeakBalance, a.Reasons);
+    }
+
     /// <summary>Statement (акт сверки): opening balance before the period + running balance per entry.</summary>
     public async Task<CustomerStatementDto> StatementAsync(Guid id, DateOnly? from, DateOnly? to, CancellationToken ct)
     {

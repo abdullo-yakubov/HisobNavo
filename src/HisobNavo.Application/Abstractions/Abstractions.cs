@@ -48,6 +48,7 @@ public interface IAppDbContext
     DbSet<Subscription> Subscriptions { get; }
     DbSet<Invoice> Invoices { get; }
     DbSet<SupportTicket> SupportTickets { get; }
+    DbSet<PartnerApiKey> PartnerApiKeys { get; }
     DbSet<SyncCommand> SyncCommands { get; }
     DbSet<AssistantQuery> AssistantQueries { get; }
 

@@ -1,0 +1,84 @@
+@using System.Globalization
+@inject AuthState Auth
+
+<section class="card credit-card grade-@Credit.Grade.ToLowerInvariant()" aria-label="@Auth.T("credit.title")">
+    @if (IsNew)
+    {
+        <div class="row">
+            <span class="credit-letter" aria-hidden="true"><Icon Name="star" Size="22" /></span>
+            <span class="grow">
+                <strong style="display:block">@Auth.T("credit.title")</strong>
+                <small class="muted">@Auth.T("credit.new")</small>
+            </span>
+        </div>
+    }
+    else
+    {
+        <div class="row" style="align-items:center">
+            <svg class="gauge" viewBox="0 0 80 80" role="img" aria-label="@ScoreLabel">
+                <circle class="gauge-track" cx="40" cy="40" r="34" />
+                <circle class="gauge-value" cx="40" cy="40" r="34" stroke-dasharray="@Circumference" stroke-dashoffset="@Offset" />
+                <text x="40" y="37" text-anchor="middle" class="gauge-score">@Credit.Score</text>
+                <text x="40" y="53" text-anchor="middle" class="gauge-grade">@Credit.Grade</text>
+            </svg>
+            <span class="grow credit-body">
+                <strong>@Auth.T("credit.title")</strong>
+                @if (Credit.RecommendedLimit is { } limit)
+                {
+                    <span class="small">
+                        @if (limit == 0)
+                        {
+                            <span class="chip bad"><Icon Name="shield" Size="12" Class="i-inline" /> @Auth.T("credit.stop")</span>
+                        }
+                        else
+                        {
+                            <text>@Auth.T("credit.recommended_limit"): <b class="num">@Auth.Money(limit)</b></text>
+                        }
+                    </span>
+                }
+                <span class="small muted">
+                    @if (Credit.AverageDaysToRepay is { } avg)
+                    {
+                        <text>@Auth.T("credit.avg_days"): @avg.ToString("0.#", CultureInfo.InvariantCulture) @Auth.T("credit.days")</text>
+                    }
+                    @if (Credit.OldestOpenDebtDays > 0)
+                    {
+                        <text> · @Auth.T("credit.oldest_open"): @Credit.OldestOpenDebtDays @Auth.T("credit.days")</text>
+                    }
+                </span>
+            </span>
+        </div>
+        @if (Credit.Reasons.Count > 0)
+        {
+            <div class="row wrap" style="gap:.35rem; margin-top:.6rem">
+                @foreach (var reason in Credit.Reasons)
+                {
+                    <span class="chip @ReasonCss(reason)">@Auth.T("credit.reason." + reason)</span>
+                }
+            </div>
+        }
+        <small class="muted" style="display:block; margin-top:.4rem">@Auth.T("credit.hint")</small>
+    }
+</section>
+
+@code {
+    private const double Radius = 34;
+
+    [Parameter, EditorRequired] public CustomerCreditDto Credit { get; set; } = default!;
+
+    private bool IsNew => Credit.Grade == "New";
+
+    private string ScoreLabel => Auth.T("credit.title") + ": " + Credit.Score + "/100, " + Credit.Grade;
+
+    private static string Circumference => (2 * Math.PI * Radius).ToString("0.##", CultureInfo.InvariantCulture);
+
+    private string Offset => (2 * Math.PI * Radius * (1 - Math.Clamp(Credit.Score, 0, 100) / 100.0)).ToString("0.##", CultureInfo.InvariantCulture);
+
+    private static string ReasonCss(string reason) => reason switch
+    {
+        "fast_repayment" or "settled" => "ok",
+        "high_utilization" or "slow_repayment" => "warn",
+        "no_history" => "",
+        _ => "bad",
+    };
+}

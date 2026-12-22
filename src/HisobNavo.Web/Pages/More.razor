@@ -25,59 +25,60 @@
                 @foreach (var item in visible)
                 {
                     <a class="list-item" href="@item.Href">
-                        <span aria-hidden="true">@item.Icon</span>
+                        <span class="tile tone-@item.Tone" aria-hidden="true"><Icon Name="@item.Icon" Size="20" /></span>
                         <span class="grow">@T(item.Title)</span>
                         @if (item.Href == "sync" && Queue.PendingCount > 0) { <span class="chip warn">@Queue.PendingCount</span> }
-                        <span aria-hidden="true">›</span>
+                        <span class="muted" aria-hidden="true"><Icon Name="chevron" Size="18" /></span>
                     </a>
                 }
             </div>
         </section>
     }
-    <button type="button" class="btn ghost block" @onclick="LogoutAsync">⎋ @T("auth.logout")</button>
+    <button type="button" class="btn ghost block" @onclick="LogoutAsync"><Icon Name="logout" Size="18" /> @T("auth.logout")</button>
     <p class="small muted" style="text-align:center">HisobNavo · v6</p>
 </div>
 
 @code {
-    private sealed record Item(string Href, string Icon, string Title, string? Permission = null, string? Feature = null);
+    private sealed record Item(string Href, string Icon, string Tone, string Title, string? Permission = null, string? Feature = null);
     private sealed record Group(string Title, Item[] Items);
 
     private static readonly Group[] Groups =
     [
         new("more.group.trade",
         [
-            new("pos", "🛒", "pos.title", "SalesCreate", "Pos"),
-            new("shifts", "⏱", "shift.title", "ShiftOperate", "Pos"),
-            new("inventory", "📦", "inv.title", "StockView", "Inventory"),
-            new("suppliers", "🚚", "sup.title", "SuppliersView", "Suppliers"),
-            new("purchase-orders", "📋", "po.title", "PurchasesManage", "Suppliers"),
+            new("pos", "receipt", "blue", "pos.title", "SalesCreate", "Pos"),
+            new("shifts", "clock", "blue", "shift.title", "ShiftOperate", "Pos"),
+            new("inventory", "box", "blue", "inv.title", "StockView", "Inventory"),
+            new("suppliers", "truck", "blue", "sup.title", "SuppliersView", "Suppliers"),
+            new("purchase-orders", "clipboard", "blue", "po.title", "PurchasesManage", "Suppliers"),
         ]),
         new("more.group.money",
         [
-            new("money", "💰", "money.title", "ExpensesView"),
-            new("reports", "📊", "rep.title", "ReportsToday"),
-            new("assistant", "🤖", "ai.title", "AssistantUse", "Assistant"),
+            new("money", "wallet", "green", "money.title", "ExpensesView"),
+            new("reports", "chart", "green", "rep.title", "ReportsToday"),
+            new("assistant", "sparkles", "violet", "ai.title", "AssistantUse", "Assistant"),
         ]),
         new("more.group.shop",
         [
-            new("staff", "👥", "staff.title", "MembersManage"),
-            new("branches", "🏬", "branch.title", "BranchesManage"),
-            new("payment-methods", "💳", "pm.title", "SettingsManage"),
-            new("notifications", "🔔", "ntf.title", "CustomersManage"),
-            new("data", "📁", "data.title", "ReportsExport"),
-            new("audit", "🛡", "audit.title", "AuditView"),
-            new("billing", "⭐", "bill.title", "BillingManage"),
+            new("staff", "users", "indigo", "staff.title", "MembersManage"),
+            new("branches", "store", "indigo", "branch.title", "BranchesManage"),
+            new("payment-methods", "card", "indigo", "pm.title", "SettingsManage"),
+            new("notifications", "bell", "amber", "ntf.title", "CustomersManage"),
+            new("data", "folder", "indigo", "data.title", "ReportsExport"),
+            new("audit", "shield", "slate", "audit.title", "AuditView"),
+            new("billing", "star", "amber", "bill.title", "BillingManage"),
+            new("partner-api", "key", "slate", "pk.title", "SettingsManage"),
         ]),
         new("more.group.app",
         [
-            new("settings", "⚙", "set.title"),
-            new("sync", "🔄", "sync.title"),
-            new("onboarding", "🚀", "onb.title", "SettingsManage"),
+            new("settings", "sliders", "slate", "set.title"),
+            new("sync", "sync", "cyan", "sync.title"),
+            new("onboarding", "flag", "cyan", "onb.title", "SettingsManage"),
         ]),
         new("more.group.help",
         [
-            new("help", "❓", "help.title"),
-            new("support", "💬", "sp.title"),
+            new("help", "help", "cyan", "help.title"),
+            new("support", "message", "cyan", "sp.title"),
         ]),
     ];
 

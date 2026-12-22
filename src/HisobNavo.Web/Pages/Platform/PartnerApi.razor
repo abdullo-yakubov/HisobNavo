@@ -1,0 +1,93 @@
+@page "/partner-api"
+@inherits AppPage
+
+<PageTitle>@T("pk.title")</PageTitle>
+<PageHeader Title="@T("pk.title")" Back="more" />
+<div class="content stack">
+    <ErrorBanner Message="@Error" />
+    <section class="card stack">
+        <small class="muted help-body">@T("pk.hint")</small>
+        <pre class="code-block">X-Api-Key: hn_…
+GET /api/partner/v1/products?page=1&amp;pageSize=100
+GET /api/partner/v1/stock?productId=…
+GET /api/partner/v1/sales/summary?from=2026-01-01&amp;to=2026-01-31</pre>
+    </section>
+
+    @if (!HasFeature("PartnerApi"))
+    {
+        <div class="alert info">@T("pk.locked") <a href="billing">@T("bill.title")</a></div>
+    }
+    else
+    {
+        <form class="card stack" @onsubmit="CreateAsync">
+            <label class="field"><span>@T("pk.name") *</span><input class="input" @bind="name" maxlength="80" required placeholder="@T("pk.name_ph")" /></label>
+            <button type="submit" class="btn primary block" disabled="@Busy">@T("pk.create")</button>
+        </form>
+    }
+
+    @if (created is not null)
+    {
+        <section class="card stack secret-card">
+            <strong>@T("pk.created")</strong>
+            <input class="input mono" readonly value="@created.Secret" onfocus="this.select()" aria-label="@T("pk.secret")" />
+            <small class="muted">@T("pk.once")</small>
+            <button type="button" class="btn ghost small" @onclick="() => created = null">@T("common.close")</button>
+        </section>
+    }
+
+    @if (!Loaded)
+    {
+        <Loading />
+    }
+    else if (keys.Count == 0)
+    {
+        <EmptyState Icon="🔑" Text="@T("common.empty")" />
+    }
+    else
+    {
+        <div class="list">
+            @foreach (var k in keys)
+            {
+                <div class="card stack api-key">
+                    <div class="row">
+                        <strong class="grow ellipsis">@k.Name</strong>
+                        <StatusChip Value="@(k.RevokedAt is null ? "Active" : "Revoked")" Prefix="pk.status." />
+                    </div>
+                    <small class="muted mono">@k.Prefix…</small>
+                    <small class="muted">@T("pk.created_at"): @Fmt.DateTime(k.CreatedAt) · @T("pk.last_used"): @(k.LastUsedAt is { } u ? Fmt.DateTime(u) : "—")</small>
+                    @if (k.RevokedAt is null)
+                    {
+                        <button type="button" class="btn danger small" disabled="@Busy" @onclick="() => revoking = k">@T("pk.revoke")</button>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+<ConfirmDialog Visible="revoking is not null" Title="@T("pk.revoke")" Message="@T("pk.revoke_confirm")" Danger="true"
+               ConfirmText="@T("pk.revoke")" OnConfirm="RevokeAsync" OnCancel="() => revoking = null" />
+
+@code {
+    private List<ApiKeyDto> keys = [];
+    private CreatedApiKeyDto? created;
+    private ApiKeyDto? revoking;
+    private string name = "";
+
+    protected override Task OnInitializedAsync() => LoadAsync(async () => keys = await Api.GetAsync<List<ApiKeyDto>>("partner-keys"));
+
+    private Task CreateAsync() => RunAsync(async () =>
+    {
+        created = await Api.PostAsync<CreatedApiKeyDto>("partner-keys", new CreateApiKeyRequest(name));
+        name = "";
+        keys = await Api.GetAsync<List<ApiKeyDto>>("partner-keys");
+    }, "pk.created");
+
+    private Task RevokeAsync() => RunAsync(async () =>
+    {
+        var key = revoking!;
+        revoking = null;
+        await Api.PostAsync($"partner-keys/{key.Id}/revoke");
+        keys = await Api.GetAsync<List<ApiKeyDto>>("partner-keys");
+    }, "common.saved");
+}

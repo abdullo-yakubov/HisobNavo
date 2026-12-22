@@ -50,7 +50,7 @@ public partial class LocalizationTests
     [InlineData("ntf.status.", new[] { "Pending", "Sent", "Failed", "Dead", "Skipped" })]
     [InlineData("ntf.type.", new[] { "OperationCreated", "Reminder", "LinkConfirmed", "LowStock", "ShiftDiscrepancy" })]
     [InlineData("bill.status.", new[] { "Active", "PastDue", "Cancelled", "Pending", "Paid" })]
-    [InlineData("feature.", new[] { "Debts", "Pos", "Telegram", "Inventory", "Suppliers", "AdvancedReports", "MultiBranch", "Assistant", "Export", "Import", "Offline" })]
+    [InlineData("feature.", new[] { "Debts", "Pos", "Telegram", "Inventory", "Suppliers", "AdvancedReports", "MultiBranch", "Assistant", "Export", "Import", "Offline", "PartnerApi" })]
     [InlineData("inv.kind.", new[] { "WriteOff", "InventoryCount", "SupplierReturn", "Opening" })]
     [InlineData("inv.mv.", new[] { "Receipt", "Sale", "SaleReturn", "WriteOff", "InventoryAdjustment", "TransferOut", "TransferIn", "SupplierReturn", "Opening" })]
     [InlineData("inv.ts.", new[] { "Sent", "Received" })]
@@ -64,9 +64,22 @@ public partial class LocalizationTests
     [InlineData("op.", new[] { "OpeningBalance", "DebtIssue", "DebtRepayment", "Sale", "SaleReturn", "CashIn", "CashOut", "Expense", "SupplierPurchase", "SupplierPayment", "SupplierReturn", "AccountTransferOut", "AccountTransferIn", "Reversal" })]
     [InlineData("onb.", new[] { "shop_profile", "first_customer", "first_operation", "first_product", "invite_member", "telegram_link", "deduction_rule" })]
     [InlineData("products.price_kind.", new[] { "Sale", "Purchase" })]
+    [InlineData("pk.status.", new[] { "Active", "Revoked" })]
     public void Dynamic_key_families_are_complete(string prefix, string[] values)
     {
         var missing = values.Select(v => prefix + v).Where(k => !UiTexts.Entries.ContainsKey(k)).ToList();
+        Assert.Empty(missing);
+    }
+
+    [Fact]
+    public void Credit_reason_codes_and_grades_are_translated()
+    {
+        var reasons = typeof(HisobNavo.Domain.Ledger.CreditScoring.ReasonCodes)
+            .GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Select(f => (string)f.GetRawConstantValue()!)
+            .ToList();
+        Assert.NotEmpty(reasons);
+        var missing = reasons.Select(r => "credit.reason." + r).Where(k => !UiTexts.Entries.ContainsKey(k)).ToList();
         Assert.Empty(missing);
     }
 

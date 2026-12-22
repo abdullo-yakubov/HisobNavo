@@ -170,6 +170,31 @@ public sealed class ApiTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Credit_score_ignores_reversed_entries_and_is_tenant_isolated()
+    {
+        var (client, _) = await factory.RegisterShopAsync();
+        var customer = await CreateCustomerAsync(client);
+        var url = new Uri($"/api/v1/customers/{customer.Id}/credit", UriKind.Relative);
+
+        var fresh = await client.GetFromJsonAsync<CustomerCreditDto>(url);
+        Assert.Equal("New", fresh!.Grade);
+
+        var issue = await client.SendAsync(Post("/api/v1/operations", new CreateOperationRequest(customer.Id, "DebtIssue", 500m, null, null, null, false, false)));
+        var op = (await issue.Content.ReadFromJsonAsync<CreateOperationResponse>())!.Operation;
+        (await client.SendAsync(Post($"/api/v1/operations/{op.Id}/reverse", new ReverseOperationRequest("mistake")))).EnsureSuccessStatusCode();
+        Assert.Equal("New", (await client.GetFromJsonAsync<CustomerCreditDto>(url))!.Grade);
+
+        await client.SendAsync(Post("/api/v1/operations", new CreateOperationRequest(customer.Id, "DebtIssue", 100m, null, null, null, false, false)));
+        var scored = await client.GetFromJsonAsync<CustomerCreditDto>(url);
+        Assert.Equal(100m, scored!.TotalBorrowed);
+        Assert.Contains(scored.Grade, new[] { "A", "B", "C", "D" });
+        Assert.InRange(scored.Score, 0, 100);
+
+        var (other, _) = await factory.RegisterShopAsync("Other");
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(url)).StatusCode);
+    }
+
+    [Fact]
     public async Task Owner_can_reverse_and_double_reverse_is_rejected()
     {
         var (client, _) = await factory.RegisterShopAsync();

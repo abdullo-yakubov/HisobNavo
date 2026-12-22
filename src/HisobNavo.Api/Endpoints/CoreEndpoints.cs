@@ -79,6 +79,7 @@ public static class CoreEndpoints
         c.MapPost("/{id:guid}/restore", async (Guid id, CustomerService s, CancellationToken ct) => { await s.RestoreAsync(id, ct); return TypedResults.NoContent(); });
         c.MapGet("/{id:guid}/statement", async (Guid id, DateOnly? from, DateOnly? to, CustomerService s, CancellationToken ct) =>
             TypedResults.Ok(await s.StatementAsync(id, from, to, ct)));
+        c.MapGet("/{id:guid}/credit", async (Guid id, CustomerService s, CancellationToken ct) => TypedResults.Ok(await s.CreditAsync(id, ct)));
         c.MapPost("/{id:guid}/telegram-invite", async (Guid id, NotificationService s, CancellationToken ct) => TypedResults.Ok(await s.CreateInviteAsync(id, ct)));
         c.MapPost("/{id:guid}/reminders", async (Guid id, NotificationService s, CancellationToken ct) => { await s.SendReminderAsync(id, ct); return TypedResults.Accepted((string?)null); });
 

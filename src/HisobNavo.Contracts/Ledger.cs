@@ -19,6 +19,20 @@ public sealed record CustomerDto(
     bool IsArchived,
     DateTimeOffset CreatedAt);
 
+/// <summary>Explainable credit score (0–100) and grade New|A|B|C|D; Reasons are localizable codes.</summary>
+public sealed record CustomerCreditDto(
+    int Score,
+    string Grade,
+    decimal? RecommendedLimit,
+    decimal? CurrentLimit,
+    decimal TotalBorrowed,
+    decimal TotalRepaid,
+    double? AverageDaysToRepay,
+    int OldestOpenDebtDays,
+    int? DaysSinceLastRepayment,
+    decimal PeakBalance,
+    IReadOnlyList<string> Reasons);
+
 public sealed record SaveCustomerRequest(string Name, string? Phone, decimal? DebtLimit, string? Note, bool NotificationsConsent, string? Language, decimal? OpeningBalance);
 
 /// <summary>Kind: DebtIssue | DebtRepayment | OpeningBalance.</summary>
