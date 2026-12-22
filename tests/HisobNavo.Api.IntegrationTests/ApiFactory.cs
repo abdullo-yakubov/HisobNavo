@@ -17,6 +17,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private readonly PostgreSqlContainer _db = new PostgreSqlBuilder("postgres:17-alpine")
         .Build();
 
+    /// <summary>Underlying PostgreSQL container (used by backup/restore tests).</summary>
+    public PostgreSqlContainer Database => _db;
+
     // Ephemeral per-run key; never a real secret.
     private readonly string _signingKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
 
