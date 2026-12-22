@@ -129,5 +129,7 @@ docker compose up -d --build
 
 ## Документация
 
+- [docs/specs](docs/specs) — техническое задание V1–V6
+- [docs/research](docs/research/market-research.md) — исследование рынка и анализ ТЗ «Тетрадь продавца»
 - [docs/adr](docs/adr) — архитектурные решения
 - [CHANGELOG.md](CHANGELOG.md) — история версий
