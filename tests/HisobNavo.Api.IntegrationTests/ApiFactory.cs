@@ -30,6 +30,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Jwt:SigningKey", _signingKey);
         builder.UseSetting("BackgroundJobs:Enabled", "false");
         builder.UseSetting("Telegram:Mode", "Disabled");
+        builder.UseSetting("RateLimiting:AuthPerMinute", "1000");
     }
 
     public async Task InitializeAsync()

@@ -42,7 +42,7 @@ public partial class LocalizationTests
     }
 
     [Theory]
-    [InlineData("unit.", new[] { "pcs", "kg", "g", "l", "m", "pack", "box" })]
+    [InlineData("unit.", new[] { "pcs", "kg", "g", "l", "m", "pack", "box", "days" })]
     [InlineData("role.", new[] { "Owner", "Manager", "Seller", "Stockkeeper", "Accountant" })]
     [InlineData("role.hint.", new[] { "Manager", "Seller", "Stockkeeper", "Accountant" })]
     [InlineData("acc.kind.", new[] { "Cash", "Bank", "Wallet" })]

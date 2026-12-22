@@ -10,7 +10,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration, builder.Configuration.GetValue("BackgroundJobs:Enabled", true));
 builder.Services.AddJwtAuth(builder.Configuration);
-builder.Services.AddAppRateLimiting();
+builder.Services.AddAppRateLimiting(builder.Configuration);
 builder.Services.AddObservability(builder.Configuration);
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();

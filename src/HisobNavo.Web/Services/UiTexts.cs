@@ -547,6 +547,7 @@ public static class UiTexts
         ["unit.m"] = new("м", "м", "m", "m"),
         ["unit.pack"] = new("баста", "уп.", "pack", "qadoq"),
         ["unit.box"] = new("қуттӣ", "кор.", "box", "quti"),
+        ["unit.days"] = new("рӯз", "дн.", "days", "kun"),
 
         // Roles (hints)
         ["role.hint.Owner"] = new("Ҳамаи ҳуқуқҳо", "Все права", "Full access", "Barcha huquqlar"),
@@ -618,6 +619,8 @@ public static class UiTexts
         ["ai.s1"] = new("Фурӯши имрӯза чанд аст?", "Какая выручка сегодня?", "What are today's sales?", "Bugungi tushum qancha?"),
         ["ai.s2"] = new("Кадом мизоҷон аз ҳама зиёд қарздоранд?", "Кто из покупателей должен больше всех?", "Which customers owe the most?", "Qaysi xaridorlar eng ko'p qarzdor?"),
         ["ai.s3"] = new("Кадом молҳо ба зудӣ тамом мешаванд?", "Какие товары скоро закончатся?", "Which products will run out soon?", "Qaysi mahsulotlar tez orada tugaydi?"),
+        ["ai.s5"] = new("Пешгӯии талабот барои молҳо", "Прогноз спроса по товарам", "Demand forecast for products", "Tovarlar bo'yicha talab prognozi"),
+        ["ai.s6"] = new("Дар фурӯш рӯзҳои ғайриоддӣ буданд?", "Были ли аномалии в продажах?", "Were there any unusual sales days?", "Savdoda g'ayrioddiy kunlar bo'ldimi?"),
         ["ai.s4"] = new("Фоидаи ин моҳ чанд аст?", "Какая прибыль за этот месяц?", "What is this month's profit?", "Shu oydagi foyda qancha?"),
 
         // Billing
