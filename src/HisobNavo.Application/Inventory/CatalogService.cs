@@ -138,6 +138,47 @@ public sealed class CatalogService(IAppDbContext db, ICurrentUser current, ICloc
             .Select(r => new PriceHistoryDto(r.Kind.ToString(), r.OldPrice, r.NewPrice, r.Name, r.ChangedAt)).ToList();
     }
 
+    public async Task<ProductPhotoFile> PhotoAsync(Guid productId, CancellationToken ct)
+    {
+        current.Require(Permission.ProductsView);
+        return await db.ProductPhotos.AsNoTracking().Where(f => f.ProductId == productId)
+            .Select(f => new ProductPhotoFile(f.Data, f.ContentType, f.UpdatedAt)).FirstOrDefaultAsync(ct)
+            ?? throw DomainException.NotFound(ErrorCodes.PhotoNotFound);
+    }
+
+    public async Task<ProductDto> SavePhotoAsync(Guid productId, byte[] data, CancellationToken ct)
+    {
+        current.Require(Permission.ProductsManage);
+        if (!await db.Products.AnyAsync(p => p.Id == productId, ct))
+        {
+            throw DomainException.NotFound(ErrorCodes.ProductNotFound);
+        }
+
+        var photo = await db.ProductPhotos.FirstOrDefaultAsync(f => f.ProductId == productId, ct);
+        if (photo is null)
+        {
+            db.ProductPhotos.Add(new ProductPhoto(current.ShopId, productId, data, clock.UtcNow));
+        }
+        else
+        {
+            photo.Replace(data, clock.UtcNow);
+        }
+
+        audit.Write(AuditActions.ProductPhotoChanged, nameof(Product), productId, new { SizeBytes = data.Length });
+        await db.SaveChangesAsync(ct);
+        return await GetAsync(productId, ct);
+    }
+
+    public async Task DeletePhotoAsync(Guid productId, CancellationToken ct)
+    {
+        current.Require(Permission.ProductsManage);
+        var photo = await db.ProductPhotos.FirstOrDefaultAsync(f => f.ProductId == productId, ct)
+            ?? throw DomainException.NotFound(ErrorCodes.PhotoNotFound);
+        db.ProductPhotos.Remove(photo);
+        audit.Write(AuditActions.ProductPhotoChanged, nameof(Product), productId, new { Deleted = true });
+        await db.SaveChangesAsync(ct);
+    }
+
     private IQueryable<ProductDto> Project(IQueryable<Product> query)
     {
         var canSeeCost = current.Has(Permission.ReportsFull) || current.Has(Permission.PurchasesManage);
@@ -146,7 +187,8 @@ public sealed class CatalogService(IAppDbContext db, ICurrentUser current, ICloc
                    p.Id, p.Name, p.Sku, p.Barcode, p.Unit, p.CategoryId,
                    db.Categories.Where(c => c.Id == p.CategoryId).Select(c => c.Name).FirstOrDefault(), p.SalePrice,
                    canSeeCost ? p.LastPurchasePrice : null, canSeeCost ? p.AverageCost : null, p.CostReliable, p.MinStock, p.TrackExpiry, p.IsActive,
-                   db.StockLevels.Where(s => s.ProductId == p.Id).Sum(s => (decimal?)s.Quantity) ?? 0m);
+                   db.StockLevels.Where(s => s.ProductId == p.Id).Sum(s => (decimal?)s.Quantity) ?? 0m,
+                   db.ProductPhotos.Where(f => f.ProductId == p.Id).Select(f => (DateTimeOffset?)f.UpdatedAt).FirstOrDefault());
     }
 
     private async Task EnsureUniqueAsync(Guid? id, SaveProductRequest req, CancellationToken ct)
@@ -185,3 +227,5 @@ public sealed class CatalogService(IAppDbContext db, ICurrentUser current, ICloc
         }
     }
 }
+
+public sealed record ProductPhotoFile(byte[] Data, string ContentType, DateTimeOffset UpdatedAt);

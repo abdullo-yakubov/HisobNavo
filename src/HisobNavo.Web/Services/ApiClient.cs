@@ -64,6 +64,8 @@ public sealed class ApiClient(HttpClient http, TokenStore tokens, NavigationMana
     public Task PutAsync(string url, object body, CancellationToken ct = default) =>
         SendAsync<object>(() => Build(HttpMethod.Put, url, body, null), ct);
 
+    private const string XlsxContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
     public async Task<byte[]> GetBytesAsync(string url, CancellationToken ct = default)
     {
         using var response = await SendRawAsync(() => new HttpRequestMessage(HttpMethod.Get, Prefix + url), true, ct);
@@ -71,12 +73,15 @@ public sealed class ApiClient(HttpClient http, TokenStore tokens, NavigationMana
         return await response.Content.ReadAsByteArrayAsync(ct);
     }
 
-    public Task<T> UploadAsync<T>(string url, byte[] content, string fileName, CancellationToken ct = default) =>
+    public Task DeleteAsync(string url, CancellationToken ct = default) =>
+        SendAsync<object>(() => new HttpRequestMessage(HttpMethod.Delete, Prefix + url), ct);
+
+    public Task<T> UploadAsync<T>(string url, byte[] content, string fileName, string contentType = XlsxContentType, CancellationToken ct = default) =>
         SendAsync<T>(() =>
         {
             var form = new MultipartFormDataContent();
             var file = new ByteArrayContent(content);
-            file.Headers.ContentType = new MediaTypeHeaderValue("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            file.Headers.ContentType = new MediaTypeHeaderValue(contentType);
             form.Add(file, "file", fileName);
             return new HttpRequestMessage(HttpMethod.Post, Prefix + url) { Content = form };
         }, ct)!;

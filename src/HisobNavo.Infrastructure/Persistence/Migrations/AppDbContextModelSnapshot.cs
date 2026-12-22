@@ -450,6 +450,52 @@ namespace HisobNavo.Infrastructure.Persistence.Migrations
                     b.ToTable("products");
                 });
 
+            modelBuilder.Entity("HisobNavo.Domain.Inventory.ProductPhoto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("content_type");
+
+                    b.Property<byte[]>("Data")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("data");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shop_id");
+
+                    b.Property<int>("SizeBytes")
+                        .HasColumnType("integer")
+                        .HasColumnName("size_bytes");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_product_photos");
+
+                    b.HasIndex("ProductId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_product_photos_product_id");
+
+                    b.HasIndex("ShopId")
+                        .HasDatabaseName("ix_product_photos_shop_id");
+
+                    b.ToTable("product_photos");
+                });
+
             modelBuilder.Entity("HisobNavo.Domain.Inventory.ProductPriceHistory", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2753,6 +2799,23 @@ namespace HisobNavo.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_products_shops_shop_id");
+                });
+
+            modelBuilder.Entity("HisobNavo.Domain.Inventory.ProductPhoto", b =>
+                {
+                    b.HasOne("HisobNavo.Domain.Inventory.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_product_photos_products_product_id");
+
+                    b.HasOne("HisobNavo.Domain.Shops.Shop", null)
+                        .WithMany()
+                        .HasForeignKey("ShopId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_product_photos_shops_shop_id");
                 });
 
             modelBuilder.Entity("HisobNavo.Domain.Inventory.ProductPriceHistory", b =>

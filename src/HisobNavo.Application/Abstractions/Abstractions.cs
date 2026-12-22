@@ -30,6 +30,7 @@ public interface IAppDbContext
     DbSet<Category> Categories { get; }
     DbSet<Product> Products { get; }
     DbSet<ProductPriceHistory> ProductPriceHistory { get; }
+    DbSet<ProductPhoto> ProductPhotos { get; }
     DbSet<StockLevel> StockLevels { get; }
     DbSet<StockLot> StockLots { get; }
     DbSet<StockMovement> StockMovements { get; }

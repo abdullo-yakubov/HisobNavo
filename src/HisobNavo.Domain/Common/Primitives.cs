@@ -125,6 +125,8 @@ public static class ErrorCodes
     public const string SyncCommandUnknown = "sync_command_unknown";
     public const string InvoiceNotFound = "invoice_not_found";
     public const string RateLimited = "rate_limited";
+    public const string PhotoInvalid = "photo_invalid";
+    public const string PhotoNotFound = "photo_not_found";
 }
 
 /// <summary>Money rules: TJS with two decimal places (dirams). Never use floating point.</summary>

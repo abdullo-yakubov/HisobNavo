@@ -3,6 +3,8 @@ using HisobNavo.Application.Inventory;
 using HisobNavo.Application.Purchasing;
 using HisobNavo.Application.Sales;
 using HisobNavo.Contracts;
+using HisobNavo.Domain.Common;
+using HisobNavo.Domain.Inventory;
 
 namespace HisobNavo.Api.Endpoints;
 
@@ -50,6 +52,34 @@ public static class CommerceEndpoints
             return TypedResults.Created($"/api/v1/catalog/products/{p.Id}", p);
         });
         c.MapPut("/products/{id:guid}", async (Guid id, SaveProductRequest r, CatalogService s, CancellationToken ct) => TypedResults.Ok(await s.UpdateAsync(id, r, ct)));
+        c.MapGet("/products/{id:guid}/photo", async (Guid id, HttpContext http, CatalogService s, CancellationToken ct) =>
+        {
+            var photo = await s.PhotoAsync(id, ct);
+            // Tenant data: private cache only; nosniff so the declared (sniffed-on-upload) type is authoritative.
+            http.Response.Headers.CacheControl = "private, max-age=300";
+            http.Response.Headers.XContentTypeOptions = "nosniff";
+            return TypedResults.File(photo.Data, photo.ContentType, lastModified: photo.UpdatedAt);
+        });
+        c.MapPost("/products/{id:guid}/photo", async (Guid id, IFormFile file, CatalogService s, CancellationToken ct) =>
+        {
+            if (file.Length is 0 or > ProductPhoto.MaxBytes)
+            {
+                throw new DomainException(ErrorCodes.PhotoInvalid);
+            }
+
+            using var buffer = new MemoryStream((int)file.Length);
+            await using (var stream = file.OpenReadStream())
+            {
+                await stream.CopyToAsync(buffer, ct);
+            }
+
+            return TypedResults.Ok(await s.SavePhotoAsync(id, buffer.ToArray(), ct));
+        }).DisableAntiforgery();
+        c.MapDelete("/products/{id:guid}/photo", async (Guid id, CatalogService s, CancellationToken ct) =>
+        {
+            await s.DeletePhotoAsync(id, ct);
+            return TypedResults.NoContent();
+        });
         c.MapGet("/products/{id:guid}/price-history", async (Guid id, CatalogService s, CancellationToken ct) => TypedResults.Ok(await s.PriceHistoryAsync(id, ct)));
 
         var i = api.MapGroup("/inventory").WithTags("Inventory");

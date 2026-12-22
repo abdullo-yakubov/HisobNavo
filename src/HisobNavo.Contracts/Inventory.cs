@@ -19,7 +19,8 @@ public sealed record ProductDto(
     decimal MinStock,
     bool TrackExpiry,
     bool IsActive,
-    decimal OnHand);
+    decimal OnHand,
+    DateTimeOffset? PhotoUpdatedAt = null);
 
 public sealed record SaveProductRequest(string Name, string? Sku, string? Barcode, string Unit, Guid? CategoryId, decimal SalePrice, decimal? PurchasePrice, decimal MinStock, bool TrackExpiry, bool IsActive);
 

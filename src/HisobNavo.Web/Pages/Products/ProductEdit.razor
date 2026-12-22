@@ -23,6 +23,35 @@
             </div>
         }
 
+        @if (product is not null && (photoUrl is not null || Can("ProductsManage")))
+        {
+            <section class="card stack photo-card">
+                <h2>@T("products.photo")</h2>
+                @if (photoUrl is not null)
+                {
+                    <img class="product-photo" src="@photoUrl" alt="@product.Name" />
+                }
+                else
+                {
+                    <p class="muted small">@T("products.photo_none")</p>
+                }
+                @if (Can("ProductsManage"))
+                {
+                    <div class="row" style="flex-wrap:wrap">
+                        <label class="btn secondary grow">
+                            @(photoUrl is null ? T("products.photo_add") : T("products.photo_change"))
+                            <InputFile OnChange="OnPhotoSelected" accept="image/jpeg,image/png,image/webp" disabled="@Busy" style="display:none" />
+                        </label>
+                        @if (photoUrl is not null)
+                        {
+                            <button type="button" class="btn danger" disabled="@Busy" @onclick="() => confirmPhotoDelete = true">@T("common.delete")</button>
+                        }
+                    </div>
+                    <small class="muted">@T("products.photo_hint")</small>
+                }
+            </section>
+        }
+
         <form class="stack" @onsubmit="SaveAsync">
             <fieldset class="stack" disabled="@(!Can("ProductsManage"))" style="border:0;padding:0;margin:0">
                 <label class="field"><span>@T("common.name") *</span><input class="input" @bind="name" required maxlength="200" /></label>
@@ -93,7 +122,15 @@
     }
 </div>
 
+<ConfirmDialog Visible="confirmPhotoDelete" Title="@T("products.photo_delete")" Message="@product?.Name" Danger="true"
+               OnConfirm="DeletePhotoAsync" OnCancel="() => confirmPhotoDelete = false" />
+
 @code {
+    // Client resizes before upload; the server re-checks size (1 MB) and the format signature.
+    private const int PhotoMaxSide = 1024;
+    private const long PhotoMaxBytes = 1024 * 1024;
+    private const long PhotoSourceMaxBytes = 20 * 1024 * 1024;
+
     private static readonly string[] Units = ["pcs", "kg", "g", "l", "m", "pack", "box"];
 
     [Parameter] public Guid? Id { get; set; }
@@ -108,6 +145,8 @@
     private decimal? salePrice, purchasePrice;
     private decimal minStock;
     private bool trackExpiry, isActive = true;
+    private string? photoUrl;
+    private bool confirmPhotoDelete;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -118,6 +157,7 @@
             {
                 product = await Api.GetAsync<ProductDto>($"catalog/products/{id}");
                 Fill(product);
+                await LoadPhotoAsync();
                 history = (await Api.GetAsync<IReadOnlyList<PriceHistoryDto>>($"catalog/products/{id}/price-history")).ToList();
                 if (HasFeature("Inventory") && Can("StockView"))
                 {
@@ -125,6 +165,64 @@
                 }
             }
         });
+    }
+
+    /// <summary>img cannot send the bearer token, so the photo is fetched through the API client and shown as a data URL.</summary>
+    private async Task LoadPhotoAsync()
+    {
+        photoUrl = null;
+        if (product?.PhotoUpdatedAt is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var bytes = await Api.GetBytesAsync($"catalog/products/{product.Id}/photo");
+            photoUrl = $"data:{SniffType(bytes)};base64,{Convert.ToBase64String(bytes)}";
+        }
+        catch (ApiException)
+        {
+            photoUrl = null; // the product page stays usable without its photo
+        }
+    }
+
+    private static string SniffType(byte[] b) =>
+        b.Length > 2 && b[0] == 0xFF ? "image/jpeg" : b.Length > 3 && b[0] == 0x89 ? "image/png" : "image/webp";
+
+    private async Task OnPhotoSelected(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file.Size is 0 or > PhotoSourceMaxBytes || !file.ContentType.StartsWith("image/", StringComparison.Ordinal))
+        {
+            Error = T("err.photo_invalid");
+            return;
+        }
+
+        await RunAsync(async () =>
+        {
+            var resized = await file.RequestImageFileAsync("image/jpeg", PhotoMaxSide, PhotoMaxSide);
+            if (resized.Size > PhotoMaxBytes)
+            {
+                throw new ApiException(400, "photo_invalid", null, null);
+            }
+
+            await using var stream = resized.OpenReadStream(PhotoMaxBytes);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            product = await Api.UploadAsync<ProductDto>($"catalog/products/{product!.Id}/photo", ms.ToArray(), "photo.jpg", "image/jpeg");
+            await LoadPhotoAsync();
+        }, "common.saved");
+    }
+
+    private async Task DeletePhotoAsync()
+    {
+        confirmPhotoDelete = false;
+        if (await RunAsync(() => Api.DeleteAsync($"catalog/products/{product!.Id}/photo"), "common.saved"))
+        {
+            product = product! with { PhotoUpdatedAt = null };
+            photoUrl = null;
+        }
     }
 
     private void Fill(ProductDto p)

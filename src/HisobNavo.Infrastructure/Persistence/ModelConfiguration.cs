@@ -118,6 +118,7 @@ internal static class ModelConfiguration
         Fk<Category, Category>(b, nameof(Category.ParentId));
         Fk<Product, Category>(b, nameof(Product.CategoryId));
         Fk<ProductPriceHistory, Product>(b, nameof(ProductPriceHistory.ProductId));
+        Fk<ProductPhoto, Product>(b, nameof(ProductPhoto.ProductId));
         Fk<StockLevel, Product>(b, nameof(StockLevel.ProductId));
         Fk<StockLevel, Warehouse>(b, nameof(StockLevel.WarehouseId));
         Fk<StockLot, Product>(b, nameof(StockLot.ProductId));
@@ -218,6 +219,8 @@ internal static class ModelConfiguration
         b.Entity<StockLot>().HasIndex(x => new { x.WarehouseId, x.ProductId, x.ExpiryDate });
         b.Entity<StockMovement>().HasIndex(x => new { x.ShopId, x.ProductId, x.CreatedAt });
         b.Entity<ProductPriceHistory>().HasIndex(x => new { x.ProductId, x.ChangedAt });
+        b.Entity<ProductPhoto>().HasIndex(x => x.ProductId).IsUnique();
+        b.Entity<ProductPhoto>().Property(x => x.ContentType).HasMaxLength(32);
 
         b.Entity<TelegramLink>().HasIndex(x => x.InviteCodeHash).IsUnique().HasFilter("invite_code_hash IS NOT NULL");
         b.Entity<TelegramLink>().HasIndex(x => x.ChatId);

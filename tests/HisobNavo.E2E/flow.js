@@ -1,5 +1,5 @@
 // End-to-end business flow: register, switch UI to Russian, issue and repay a debt by card,
-// create a product, open a shift, sell at the POS (confirming the out-of-stock dialog), check sales.
+// create a product and attach a photo, open a shift, sell at the POS (confirming the out-of-stock dialog), check sales.
 const { run, settle, randomPhone } = require('./lib');
 
 run('flow', async ({ page, step, shot, BASE }) => {
@@ -63,6 +63,18 @@ run('flow', async ({ page, step, shot, BASE }) => {
     await page.waitForURL(u => !/products\/new/.test(u.toString()), { timeout: 15000 });
     await settle(page);
     await shot('04-product');
+  });
+
+  await step('product-photo', async () => {
+    // 1×1 PNG: the browser re-encodes it to JPEG (RequestImageFileAsync) before upload.
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    await page.locator('.photo-card input[type=file]').setInputFiles({ name: 'tea.png', mimeType: 'image/png', buffer: png });
+    await page.locator('img.product-photo').waitFor({ timeout: 15000 });
+    const src = await page.locator('img.product-photo').getAttribute('src');
+    if (!src || !src.startsWith('data:image/jpeg;base64,')) throw new Error('unexpected photo src: ' + (src || '').slice(0, 40));
+    await page.reload();
+    await page.locator('img.product-photo').waitFor({ timeout: 15000 });
+    await shot('04b-product-photo');
   });
 
   await step('open-shift', async () => {

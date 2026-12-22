@@ -151,3 +151,65 @@ public sealed class ProductPriceHistory : Entity, ITenantEntity
     public Guid ChangedBy { get; private set; }
     public DateTimeOffset ChangedAt { get; private set; }
 }
+
+/// <summary>Product photo (one per product). Stored in the database so backups stay complete.</summary>
+public sealed class ProductPhoto : Entity, ITenantEntity
+{
+    /// <summary>Upper bound after client-side resizing; keeps rows and backups small.</summary>
+    public const int MaxBytes = 1024 * 1024;
+
+    private ProductPhoto() { }
+
+    public ProductPhoto(Guid shopId, Guid productId, byte[] data, DateTimeOffset now)
+    {
+        ShopId = shopId;
+        ProductId = productId;
+        Replace(data, now);
+    }
+
+    public Guid ShopId { get; private set; }
+    public Guid ProductId { get; private set; }
+    public string ContentType { get; private set; } = string.Empty;
+    public byte[] Data { get; private set; } = [];
+    public int SizeBytes { get; private set; }
+    public DateTimeOffset UpdatedAt { get; private set; }
+
+    public void Replace(byte[] data, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        if (data.Length is 0 or > MaxBytes)
+        {
+            throw new DomainException(ErrorCodes.PhotoInvalid);
+        }
+
+        // Trust the bytes, not the client-declared content type.
+        ContentType = ImageFormats.Detect(data) ?? throw new DomainException(ErrorCodes.PhotoInvalid);
+        Data = data;
+        SizeBytes = data.Length;
+        UpdatedAt = now;
+    }
+}
+
+/// <summary>Allow-list of raster formats recognised by their magic bytes (SVG is rejected: it can carry scripts).</summary>
+public static class ImageFormats
+{
+    public static string? Detect(ReadOnlySpan<byte> data)
+    {
+        if (data.Length >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF)
+        {
+            return "image/jpeg";
+        }
+
+        if (data.Length >= 8 && data[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }))
+        {
+            return "image/png";
+        }
+
+        if (data.Length >= 12 && data[..4].SequenceEqual("RIFF"u8) && data[8..12].SequenceEqual("WEBP"u8))
+        {
+            return "image/webp";
+        }
+
+        return null;
+    }
+}

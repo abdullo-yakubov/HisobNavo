@@ -51,6 +51,7 @@ public static class AuditActions
     public const string SaleReturned = "sale.returned";
     public const string ShiftClosed = "shift.closed";
     public const string PriceChanged = "product.price_changed";
+    public const string ProductPhotoChanged = "product.photo_changed";
     public const string StockDocument = "stock.document";
     public const string TelegramLinked = "telegram.linked";
     public const string TelegramInvite = "telegram.invite";
