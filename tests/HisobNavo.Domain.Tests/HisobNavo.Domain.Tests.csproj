@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><IsPackable>false</IsPackable></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="coverlet.collector" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\HisobNavo.Application\HisobNavo.Application.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- UI dictionary is compiled in for key-coverage tests (Web is a WASM project and is not referenced). -->
+    <Compile Include="..\..\src\HisobNavo.Web\Services\UiTexts.cs" Link="Linked\UiTexts.cs" />
+  </ItemGroup>
+  <ItemGroup><Using Include="Xunit" /></ItemGroup>
+</Project>

@@ -1,0 +1,52 @@
+@inject ApiClient Api
+@inject AuthState Auth
+@inject ToastService Toast
+
+<form class="stack" @onsubmit="SaveAsync">
+    <ErrorBanner Message="@error" />
+    <label class="field"><span>@Auth.T("common.name") *</span><input class="input" @bind="name" required maxlength="200" /></label>
+    <label class="field"><span>@Auth.T("common.phone")</span><input class="input" type="tel" inputmode="tel" @bind="phone" maxlength="20" /></label>
+    <label class="field"><span>@Auth.T("sup.term")</span><input class="input" type="number" min="0" max="365" @bind="termDays" /></label>
+    <label class="field"><span>@Auth.T("common.comment")</span><input class="input" @bind="note" maxlength="500" /></label>
+    <button type="submit" class="btn primary block" disabled="@(busy || string.IsNullOrWhiteSpace(name))">@Auth.T("common.save")</button>
+</form>
+
+@code {
+    [Parameter] public SupplierDto? Supplier { get; set; }
+    [Parameter] public EventCallback<SupplierDto> OnSaved { get; set; }
+
+    private string? name, phone, note, error;
+    private int? termDays;
+    private bool busy;
+
+    protected override void OnParametersSet()
+    {
+        name = Supplier?.Name;
+        phone = Supplier?.Phone;
+        note = Supplier?.Note;
+        termDays = Supplier?.PaymentTermDays;
+    }
+
+    private async Task SaveAsync()
+    {
+        busy = true;
+        error = null;
+        try
+        {
+            var request = new SaveSupplierRequest(name!.Trim(), string.IsNullOrWhiteSpace(phone) ? null : phone.Trim(), termDays, string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+            var saved = Supplier is null
+                ? await Api.PostAsync<SupplierDto>("suppliers", request)
+                : await Api.PutAsync<SupplierDto>($"suppliers/{Supplier.Id}", request);
+            Toast.Ok(Auth.T("common.saved"));
+            await OnSaved.InvokeAsync(saved);
+        }
+        catch (ApiException ex)
+        {
+            error = Auth.ErrorText(ex);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

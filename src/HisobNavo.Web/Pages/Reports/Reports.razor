@@ -1,0 +1,295 @@
+@page "/reports"
+@inherits AppPage
+
+<PageTitle>@T("rep.title")</PageTitle>
+<PageHeader Title="@T("rep.title")" Back="more">
+    @if (Can("ReportsExport") && HasFeature("Export")) { <button type="button" class="icon-btn" aria-label="@T("data.export")" @onclick="ExportAsync">⬇</button> }
+</PageHeader>
+<div class="content stack">
+    <div class="tabs" role="tablist" style="overflow-x:auto">
+        @foreach (var t in VisibleTabs)
+        {
+            <button type="button" role="tab" class="@(tab == t ? "active" : "")" @onclick="() => SwitchAsync(t)">@T("rep.tab." + t)</button>
+        }
+    </div>
+    @if (tab != "aging")
+    {
+        <div class="row" style="overflow-x:auto">
+            @foreach (var p in Periods)
+            {
+                <button type="button" class="chip @(period == p ? "info" : "")" @onclick="() => SetPeriodAsync(p)">@T("rep.period." + p)</button>
+            }
+        </div>
+        @if (period == "custom")
+        {
+            <div class="row">
+                <input class="input grow" type="date" @bind="from" aria-label="@T("common.from")" />
+                <input class="input grow" type="date" @bind="to" aria-label="@T("common.to")" />
+                <button type="button" class="btn secondary" @onclick="ReloadAsync">@T("common.apply")</button>
+            </div>
+        }
+        else
+        {
+            <small class="muted">@Fmt.Date(from) — @Fmt.Date(to)</small>
+        }
+    }
+    @if (branches.Count > 1 && tab is not ("aging" or "accounts"))
+    {
+        <select class="input" @bind="branchId" @bind:after="ReloadAsync" aria-label="@T("branch.title")">
+            <option value="">@T("branch.all")</option>
+            @foreach (var b in branches) { <option value="@b.Id">@b.Name</option> }
+        </select>
+    }
+    <ErrorBanner Message="@Error" />
+    @if (!Loaded)
+    {
+        <Loading Rows="5" />
+    }
+    else
+    {
+        @switch (tab)
+        {
+            case "pnl" when pnl is not null:
+                <div class="card stack">
+                    <Row Label="@T("rep.revenue")" Value="pnl.Revenue" />
+                    <Row Label="@T("rep.returns")" Value="-pnl.Returns" />
+                    <Row Label="@T("rep.net_revenue")" Value="pnl.NetRevenue" Strong="true" />
+                    <Row Label="@T("rep.cogs")" Value="-(pnl.CostOfGoods ?? 0)" Missing="pnl.CostOfGoods is null" />
+                    <Row Label="@T("rep.gross_profit")" Value="pnl.GrossProfit ?? 0" Missing="pnl.GrossProfit is null" Strong="true" />
+                    <Row Label="@T("rep.deductions")" Value="-pnl.Deductions" />
+                    <Row Label="@T("rep.expenses")" Value="-pnl.Expenses" />
+                    @foreach (var e in pnl.ExpensesByCategory)
+                    {
+                        <div class="row small muted" style="padding-left:1rem"><span class="grow">@e.Name</span><span class="num">@Fmt.Amount(e.Amount)</span></div>
+                    }
+                    <Row Label="@T("rep.writeoffs")" Value="-pnl.WriteOffs" />
+                    <hr />
+                    <Row Label="@T("rep.net_profit")" Value="pnl.NetProfit ?? 0" Missing="pnl.NetProfit is null" Strong="true" />
+                </div>
+                @if (!pnl.CostReliable)
+                {
+                    <div class="alert warn">@T("rep.cost_unreliable") (@Money(pnl.UnreliableRevenue))</div>
+                }
+                <details class="card"><summary>@T("rep.formula")</summary><p class="small">@pnl.Formula</p></details>
+                break;
+
+            case "aging" when aging is not null:
+                <div class="kpis">
+                    <Kpi Label="0–7" Value="@Money(aging.Days0To7)" />
+                    <Kpi Label="8–30" Value="@Money(aging.Days8To30)" Css="warn" />
+                    <Kpi Label="31–90" Value="@Money(aging.Days31To90)" Css="debt" />
+                    <Kpi Label="90+" Value="@Money(aging.Over90)" Css="debt" />
+                </div>
+                <div class="row"><strong class="grow">@T("common.total")</strong><strong class="num debt">@Money(aging.Total)</strong></div>
+                <div class="list">
+                    @foreach (var d in aging.Debtors)
+                    {
+                        <a class="list-item" href="debts/@d.CustomerId">
+                            <span class="grow ellipsis">@d.Name<br /><small class="muted">@(d.DebtDays is { } dd ? $"{dd} {T("common.days")}" : "")</small></span>
+                            <span class="num debt">@Money(d.Balance)</span>
+                        </a>
+                    }
+                </div>
+                break;
+
+            case "abc":
+                @if (abc.Count == 0) { <EmptyState Text="@T("common.empty")" /> }
+                <div class="row small">
+                    @foreach (var c in new[] { "A", "B", "C" })
+                    {
+                        <span class="chip @(c == "A" ? "ok" : c == "B" ? "warn" : "bad")">@c: @abc.Count(x => x.Class == c)</span>
+                    }
+                </div>
+                <div class="list">
+                    @foreach (var x in abc)
+                    {
+                        <a class="list-item" href="products/@x.ProductId">
+                            <span class="chip @(x.Class == "A" ? "ok" : x.Class == "B" ? "warn" : "bad")">@x.Class</span>
+                            <span class="grow ellipsis">@x.ProductName<br /><small class="muted">@Fmt.Qty(x.Quantity) · @Fmt.Percent(x.Share)</small></span>
+                            <span class="num">@Money(x.Revenue)</span>
+                        </a>
+                    }
+                </div>
+                break;
+
+            case "daily":
+                <Bars Items="daily.Select(d => (Fmt.Date(d.Date)[..5], d.Sales)).ToList()" />
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>@T("common.date")</th><th class="num">@T("rep.sales")</th><th class="num">@T("rep.repayments")</th><th class="num">@T("rep.debt_issued")</th><th class="num">@T("rep.expenses")</th></tr></thead>
+                        <tbody>
+                            @foreach (var d in daily)
+                            {
+                                <tr><td>@Fmt.Date(d.Date)</td><td class="num">@Fmt.Amount(d.Sales)</td><td class="num">@Fmt.Amount(d.Repayments)</td><td class="num">@Fmt.Amount(d.DebtIssued)</td><td class="num">@Fmt.Amount(d.Expenses)</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                break;
+
+            case "hourly":
+                <Bars Items="HourlyBars" />
+                @if (hourly.Count > 0)
+                {
+                    var peak = hourly.MaxBy(h => h.Total)!;
+                    <p class="small muted">@T("rep.peak_hour"): @($"{peak.Hour:00}:00") · @Money(peak.Total) · @peak.Count</p>
+                }
+                break;
+
+            case "staff":
+                @if (staff.Count == 0) { <EmptyState Text="@T("common.empty")" /> }
+                @foreach (var s in staff)
+                {
+                    <div class="card stack">
+                        <strong>@s.Name</strong>
+                        <div class="row small"><span class="grow">@T("rep.sales") (@s.SalesCount)</span><span class="num">@Money(s.SalesTotal)</span></div>
+                        <div class="row small"><span class="grow">@T("rep.avg_check")</span><span class="num">@Money(s.AverageCheck)</span></div>
+                        <div class="row small"><span class="grow">@T("rep.returns") / @T("rep.discounts")</span><span class="num">@Fmt.Amount(s.Returns) / @Fmt.Amount(s.Discounts)</span></div>
+                        <div class="row small"><span class="grow">@T("rep.reversals")</span><span class="num @(s.Reversals > 0 ? "warn" : "")">@s.Reversals</span></div>
+                        <div class="row small"><span class="grow">@T("shift.discrepancy")</span><span class="num @(s.ShiftDiscrepancy < 0 ? "debt" : "")">@Fmt.Amount(s.ShiftDiscrepancy)</span></div>
+                    </div>
+                }
+                break;
+
+            case "methods":
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th></th><th class="num">@T("op.gross")</th><th class="num">@T("op.deduction")</th><th class="num">@T("op.net")</th></tr></thead>
+                        <tbody>
+                            @foreach (var m in methods)
+                            {
+                                <tr><td>@m.Name <small class="muted">(@m.Count)</small></td><td class="num">@Fmt.Amount(m.Gross)</td><td class="num debt">@Fmt.Amount(m.Deduction)</td><td class="num">@Fmt.Amount(m.Net)</td></tr>
+                            }
+                            <tr><th>@T("common.total")</th><th class="num">@Fmt.Amount(methods.Sum(m => m.Gross))</th><th class="num">@Fmt.Amount(methods.Sum(m => m.Deduction))</th><th class="num">@Fmt.Amount(methods.Sum(m => m.Net))</th></tr>
+                        </tbody>
+                    </table>
+                </div>
+                break;
+
+            case "accounts":
+                @foreach (var a in accounts)
+                {
+                    <div class="card stack">
+                        <strong>@a.Name <small class="muted">@T("acc.kind." + a.Kind)</small></strong>
+                        <div class="row small"><span class="grow">@T("rep.opening")</span><span class="num">@Fmt.Amount(a.Opening)</span></div>
+                        <div class="row small"><span class="grow">@T("rep.inflow")</span><span class="num advance">+@Fmt.Amount(a.Inflow)</span></div>
+                        <div class="row small"><span class="grow">@T("rep.outflow")</span><span class="num debt">−@Fmt.Amount(a.Outflow)</span></div>
+                        <div class="row"><strong class="grow">@T("rep.closing")</strong><strong class="num">@Money(a.Closing)</strong></div>
+                    </div>
+                }
+                break;
+        }
+    }
+</div>
+
+@code {
+    private static readonly string[] AllTabs = ["pnl", "aging", "daily", "abc", "hourly", "staff", "methods", "accounts"];
+    private static readonly string[] Periods = ["today", "week", "month", "prev_month", "custom"];
+
+    [SupplyParameterFromQuery(Name = "tab")] public string? Tab { get; set; }
+
+    private string tab = "aging";
+    private string period = "month";
+    private DateOnly from, to;
+    private Guid? branchId;
+    private List<BranchDto> branches = [];
+    private PnlDto? pnl;
+    private DebtAgingDto? aging;
+    private IReadOnlyList<AbcItemDto> abc = [];
+    private IReadOnlyList<DailyPointDto> daily = [];
+    private IReadOnlyList<HourlyDto> hourly = [];
+    private IReadOnlyList<StaffKpiDto> staff = [];
+    private IReadOnlyList<PaymentMethodReportDto> methods = [];
+    private IReadOnlyList<CashAccountReportDto> accounts = [];
+
+    private List<(string, decimal)> HourlyBars => hourly.Select(h => (h.Hour.ToString("00"), h.Total)).ToList();
+
+    private bool Advanced => Can("ReportsFull") && HasFeature("AdvancedReports");
+
+    private IEnumerable<string> VisibleTabs => AllTabs.Where(t => t switch
+    {
+        "aging" or "daily" => Can("ReportsToday"),
+        "methods" => Can("ReportsFull"),
+        _ => Advanced,
+    });
+
+    protected override async Task OnInitializedAsync()
+    {
+        var visible = VisibleTabs.ToList();
+        tab = Tab is not null && visible.Contains(Tab) ? Tab : visible.Contains("pnl") ? "pnl" : visible.FirstOrDefault() ?? "aging";
+        ApplyPeriod();
+        if (Can("BranchesManage") || Can("ReportsFull"))
+        {
+            try
+            {
+                branches = (await Api.GetAsync<List<BranchDto>>("shop/branches")).Where(b => b.IsActive).ToList();
+            }
+            catch (ApiException)
+            {
+                // Branch filter is optional.
+            }
+        }
+
+        await ReloadAsync();
+    }
+
+    private void ApplyPeriod()
+    {
+        var today = Fmt.Today();
+        (from, to) = period switch
+        {
+            "today" => (today, today),
+            "week" => (today.AddDays(-6), today),
+            "month" => (new DateOnly(today.Year, today.Month, 1), today),
+            "prev_month" => (new DateOnly(today.Year, today.Month, 1).AddMonths(-1), new DateOnly(today.Year, today.Month, 1).AddDays(-1)),
+            _ => (from == default ? today.AddDays(-30) : from, to == default ? today : to),
+        };
+    }
+
+    private async Task SetPeriodAsync(string value)
+    {
+        period = value;
+        ApplyPeriod();
+        if (value != "custom")
+        {
+            await ReloadAsync();
+        }
+    }
+
+    private async Task SwitchAsync(string value)
+    {
+        tab = value;
+        Nav.NavigateTo($"reports?tab={value}", replace: true);
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        Loaded = false;
+        var range = $"from={Fmt.Iso(from)}&to={Fmt.Iso(to)}";
+        var branch = branchId is { } b ? $"&branchId={b}" : "";
+        await LoadAsync(async () =>
+        {
+            switch (tab)
+            {
+                case "pnl": pnl = await Api.GetAsync<PnlDto>($"reports/pnl?{range}{branch}"); break;
+                case "aging": aging = await Api.GetAsync<DebtAgingDto>("reports/debt-aging"); break;
+                case "abc": abc = await Api.GetAsync<List<AbcItemDto>>($"reports/abc?{range}{branch}"); break;
+                case "daily": daily = await Api.GetAsync<List<DailyPointDto>>($"reports/daily?{range}{branch}"); break;
+                case "hourly": hourly = await Api.GetAsync<List<HourlyDto>>($"reports/hourly?{range}{branch}"); break;
+                case "staff": staff = await Api.GetAsync<List<StaffKpiDto>>($"reports/staff?{range}{branch}"); break;
+                case "methods": methods = await Api.GetAsync<List<PaymentMethodReportDto>>($"reports/payment-methods?{range}{branch}"); break;
+                case "accounts": accounts = await Api.GetAsync<List<CashAccountReportDto>>($"reports/accounts?{range}"); break;
+            }
+        });
+    }
+
+    private async Task ExportAsync()
+    {
+        await RunAsync(async () =>
+        {
+            var bytes = await Api.GetBytesAsync($"data/export/operations?from={Fmt.Iso(from)}&to={Fmt.Iso(to)}");
+            await Files.SaveAsync($"operations_{Fmt.Iso(from)}_{Fmt.Iso(to)}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes);
+        });
+    }
+}

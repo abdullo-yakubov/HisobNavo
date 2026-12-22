@@ -1,0 +1,99 @@
+@page "/"
+@inherits AppPage
+
+<PageTitle>HisobNavo</PageTitle>
+<PageHeader Title="@(Auth.Me?.ShopName ?? "HisobNavo")">
+    <a class="icon-btn" href="notifications" aria-label="@T("more.notifications")">🔔</a>
+</PageHeader>
+<div class="content stack">
+    <ErrorBanner Message="@Error" />
+    @if (fromCache)
+    {
+        <div class="alert warn">@T("debts.cached")</div>
+    }
+    <div class="btn-row">
+        @if (Can("OperationsCreate"))
+        {
+            <a class="btn primary grow" href="debts">@T("dash.quick_debt")</a>
+        }
+        @if (Can("SalesCreate") && HasFeature("Pos"))
+        {
+            <a class="btn secondary grow" href="pos">@T("dash.quick_sale")</a>
+        }
+    </div>
+    @if (!Loaded)
+    {
+        <Loading Rows="5" />
+    }
+    else if (data is not null)
+    {
+        <section class="hero">
+            <div class="small">@T("dash.receivables") · @Fmt.Date(data.Date)</div>
+            <div class="num" style="font-size:1.8rem">@Money(data.TotalReceivables)</div>
+            <div class="small">@T("dash.debtors"): @data.DebtorsCount · @T("dash.advances"): @Money(data.TotalAdvances)</div>
+        </section>
+        <section class="kpis">
+            <Kpi Label="@T("dash.sales_today")" Value="@Money(data.SalesTotal)" Sub="@($"{data.SalesCount}")" />
+            <Kpi Label="@T("dash.debt_issued")" Value="@Money(data.DebtIssuedToday)" Css="debt" />
+            <Kpi Label="@T("dash.repayments")" Value="@Money(data.RepaymentsToday)" Css="advance" />
+            <Kpi Label="@T("dash.cash")" Value="@Money(data.CashToday)" />
+            <Kpi Label="@T("dash.noncash")" Value="@Money(data.NonCashNetToday)" Sub="@($"{T("common.total")}: {Money(data.NonCashGrossToday)}")" />
+            <Kpi Label="@T("dash.deductions")" Value="@Money(data.DeductionsToday)" />
+            <Kpi Label="@T("dash.expenses")" Value="@Money(data.ExpensesToday)" />
+        </section>
+        @if (data.LowStockCount > 0 || data.ExpiringSoonCount > 0 || data.DeadNotifications > 0)
+        {
+            <section class="stack">
+                @if (data.LowStockCount > 0)
+                {
+                    <a class="alert warn" href="products?low=1">@T("dash.low_stock"): @data.LowStockCount</a>
+                }
+                @if (data.ExpiringSoonCount > 0)
+                {
+                    <a class="alert warn" href="inventory?tab=expiring">@T("dash.expiring"): @data.ExpiringSoonCount</a>
+                }
+                @if (data.DeadNotifications > 0)
+                {
+                    <a class="alert error" href="notifications">@T("dash.dead_notifications"): @data.DeadNotifications</a>
+                }
+            </section>
+        }
+        <section class="card">
+            <h2>@T("dash.top_debtors")</h2>
+            @if (data.TopDebtors.Count == 0)
+            {
+                <EmptyState Text="@T("common.empty")" />
+            }
+            else
+            {
+                <div class="list">
+                    @foreach (var d in data.TopDebtors)
+                    {
+                        <a class="list-item" href="debts/@d.CustomerId">
+                            <span class="avatar">@Fmt.Initials(d.Name)</span>
+                            <span class="grow ellipsis">@d.Name
+                                @if (d.DebtDays is { } days) { <small class="muted"> · @days @T("debts.days")</small> }
+                            </span>
+                            <MoneyText Value="d.Balance" Balance="true" />
+                        </a>
+                    }
+                </div>
+            }
+        </section>
+    }
+</div>
+
+@code {
+    private DashboardDto? data;
+    private bool fromCache;
+
+    protected override Task OnInitializedAsync() => LoadAsync(async () =>
+    {
+        if (!Can("ReportsToday"))
+        {
+            return;
+        }
+
+        (data, fromCache) = await Cache.LoadAsync("dashboard", () => Api.GetAsync<DashboardDto>("reports/dashboard"));
+    });
+}

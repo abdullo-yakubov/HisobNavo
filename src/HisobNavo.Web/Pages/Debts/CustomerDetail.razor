@@ -1,0 +1,412 @@
+@page "/debts/{Id:guid}"
+@inherits AppPage
+@using System.Globalization
+
+<PageTitle>@(customer?.Name ?? T("debts.title"))</PageTitle>
+<PageHeader Title="@(customer?.Name ?? T("debts.title"))" Back="debts">
+    @if (customer is not null && Can("CustomersManage") && !customer.IsArchived)
+    {
+        <a class="icon-btn" href="debts/@Id/edit" aria-label="@T("common.edit")">✎</a>
+    }
+</PageHeader>
+<div class="content stack">
+    <ErrorBanner Message="@Error" />
+    @if (fromCache)
+    {
+        <div class="alert warn">@T("debts.cached")</div>
+    }
+    @if (!Loaded)
+    {
+        <Loading Rows="6" />
+    }
+    else if (customer is not null)
+    {
+        <section class="hero">
+            <div class="small">@BalanceLabel</div>
+            <div class="num" style="font-size:2rem">@Money(Math.Abs(customer.Balance))</div>
+            <div class="small">
+                @if (customer.EffectiveLimit is { } limit) { <text>@T("debts.limit"): @Money(limit)</text> }
+                @if (customer.DebtSince is { } since && customer.Balance > 0) { <text> · @T("debts.debt_since"): @Fmt.Date(since)</text> }
+            </div>
+            @if (customer.Phone is not null)
+            {
+                <a class="small" style="color:#fff" href="tel:@customer.Phone">📞 @customer.Phone</a>
+            }
+        </section>
+
+        @if (customer.IsArchived)
+        {
+            <div class="alert warn">@T("debts.filter_archived")</div>
+        }
+        else if (Can("OperationsCreate"))
+        {
+            <div class="btn-row">
+                <button type="button" class="btn danger grow" @onclick='() => OpenOperation("DebtIssue")'>➕ @T("debts.give")</button>
+                <button type="button" class="btn success grow" @onclick='() => OpenOperation("DebtRepayment")'>➖ @T("debts.pay")</button>
+            </div>
+        }
+
+        <section class="card stack">
+            <div class="row">
+                <span class="grow">✈ Telegram</span>
+                <span class="chip @(customer.TelegramLinked ? "ok" : "")">@(customer.TelegramLinked ? T("debts.telegram_linked") : "—")</span>
+            </div>
+            @if (customer.LastReminderAt is { } last)
+            {
+                <small class="muted">@T("debts.last_reminder"): @Fmt.DateTime(last)</small>
+            }
+            @if (Network.IsOnline && !customer.IsArchived && HasFeature("Telegram"))
+            {
+                <div class="btn-row">
+                    @if (Can("CustomersManage"))
+                    {
+                        <button type="button" class="btn secondary grow" disabled="@Busy" @onclick="InviteAsync">@T("debts.telegram_invite")</button>
+                    }
+                    @if (customer.TelegramLinked && customer.Balance > 0 && Can("OperationsCreate"))
+                    {
+                        <button type="button" class="btn secondary grow" disabled="@Busy" @onclick="RemindAsync">@T("debts.remind")</button>
+                    }
+                </div>
+            }
+            @if (invite is not null)
+            {
+                <div class="alert">
+                    <a href="@invite.DeepLink" target="_blank" rel="noopener" style="word-break:break-all">@invite.DeepLink</a>
+                    <div class="small muted">@T("debts.invite_expires"): @Fmt.DateTime(invite.ExpiresAt)</div>
+                </div>
+            }
+        </section>
+
+        <section class="card stack">
+            <div class="row">
+                <h2 class="grow">@T("debts.statement")</h2>
+            </div>
+            <div class="row wrap">
+                <label class="field grow"><span>@T("common.from")</span><input class="input" type="date" @bind="from" /></label>
+                <label class="field grow"><span>@T("common.to")</span><input class="input" type="date" @bind="to" /></label>
+                <button type="button" class="btn ghost" disabled="@(!Network.IsOnline)" @onclick="LoadStatementAsync">@T("common.apply")</button>
+            </div>
+            @if (statement is not null)
+            {
+                <div class="row small muted">
+                    <span class="grow">@T("rep.opening"): @Money(statement.OpeningBalance)</span>
+                    <span>@T("rep.closing"): @Money(statement.ClosingBalance)</span>
+                </div>
+                @if (statement.Operations.Count == 0)
+                {
+                    <EmptyState Text="@T("common.empty")" />
+                }
+                <div class="list">
+                    @foreach (var op in statement.Operations)
+                    {
+                        var reversed = op.ReversedById is not null;
+                        <div class="list-item" style="align-items:flex-start; @(reversed ? "opacity:.55" : "")">
+                            <span class="grow" style="min-width:0">
+                                <span style="display:block">@T($"op.{op.Type}") @(reversed ? $"· {T("debts.reversed")}" : "")</span>
+                                <small class="muted">@Fmt.DateTime(op.CreatedAt) · @(op.CreatedByName ?? "")</small>
+                                @if (op.PaymentMethodName is not null)
+                                {
+                                    <small class="muted" style="display:block">@op.PaymentMethodName
+                                        @if (op.DeductionAmount != 0) { <text> · @T("debts.deduction") @Money(op.DeductionAmount) (@Fmt.Percent(op.DeductionRate)) · @T("debts.net") @Money(op.NetAmount)</text> }
+                                    </small>
+                                }
+                                @if (!string.IsNullOrEmpty(op.Comment)) { <small style="display:block">💬 @op.Comment</small> }
+                                @if (!string.IsNullOrEmpty(op.ReversalReason)) { <small style="display:block">↩ @op.ReversalReason</small> }
+                            </span>
+                            <span class="right">
+                                <span class="num @(op.DebtDelta > 0 ? "debt" : op.DebtDelta < 0 ? "advance" : "")">@(op.DebtDelta > 0 ? "+" : op.DebtDelta < 0 ? "−" : "")@Money(Math.Abs(op.DebtDelta))</span>
+                                @if (op.BalanceAfter is { } after) { <small class="muted" style="display:block">@T("debts.balance_after"): @Money(after)</small> }
+                                @if (op.CanReverse && !reversed && Network.IsOnline)
+                                {
+                                    <button type="button" class="btn ghost small" @onclick="() => OpenReverse(op)">↩ @T("debts.reverse")</button>
+                                }
+                            </span>
+                        </div>
+                    }
+                </div>
+            }
+        </section>
+
+        @if (Can("CustomersManage") && Network.IsOnline)
+        {
+            @if (customer.IsArchived)
+            {
+                <button type="button" class="btn ghost block" disabled="@Busy" @onclick="RestoreAsync">@T("debts.restore")</button>
+            }
+            else
+            {
+                <button type="button" class="btn ghost block" disabled="@Busy" @onclick="() => confirmArchive = true">@T("debts.archive")</button>
+            }
+        }
+    }
+</div>
+
+<Modal Visible="opKind is not null" Title="@(opKind == "DebtIssue" ? T("debts.give_title") : T("debts.pay_title"))" OnClose="CloseOperation">
+    <form class="stack" @onsubmit="() => SubmitOperationAsync(false, false)">
+        <ErrorBanner Message="@opError" />
+        <AmountInput Label="@T("common.amount")" @bind-Value="amount" />
+        @if (opKind == "DebtRepayment")
+        {
+            <label class="field"><span>@T("debts.payment_method")</span>
+                <select class="input" @bind="paymentMethodId">
+                    @foreach (var pm in methods.Where(m => m.IsActive))
+                    {
+                        <option value="@pm.Id">@pm.Name @(pm.CurrentRate > 0 ? $"({Fmt.Percent(pm.CurrentRate)})" : "")</option>
+                    }
+                </select>
+            </label>
+            @if (SelectedMethod is { CurrentRate: > 0 } m && Fmt.IsValidAmount(amount))
+            {
+                var deduction = Math.Round(amount!.Value * m.CurrentRate, 2, MidpointRounding.AwayFromZero);
+                <div class="card small">
+                    <div class="row"><span class="grow">@T("debts.deduction") (@Fmt.Percent(m.CurrentRate))</span><span class="num">@Money(deduction)</span></div>
+                    <div class="row"><span class="grow">@T("debts.net")</span><span class="num">@Money(manualNet ?? amount.Value - deduction)</span></div>
+                </div>
+                                    <AmountInput Label="@T("debts.manual_net")" @bind-Value="manualNet" AllowZero="true" />
+            }
+        }
+        <label class="field"><span>@T("common.comment")</span>
+            <input class="input" @bind="comment" maxlength="500" />
+        </label>
+        <button type="submit" class="btn primary block" disabled="@(Busy || !Fmt.IsValidAmount(amount))">@T("common.save")</button>
+    </form>
+</Modal>
+
+<ConfirmDialog Visible="pendingConfirm is not null" Title="@T("common.confirm")" Message="@pendingConfirmText"
+               OnConfirm="ConfirmPendingAsync" OnCancel="() => pendingConfirm = null" />
+
+<Modal Visible="reverseTarget is not null" Title="@T("debts.reverse")" OnClose="() => reverseTarget = null">
+    <form class="stack" @onsubmit="ReverseAsync">
+        <ErrorBanner Message="@opError" />
+        @if (reverseTarget is not null)
+        {
+            <p>@T($"op.{reverseTarget.Type}") · @Money(reverseTarget.Amount) · @Fmt.DateTime(reverseTarget.CreatedAt)</p>
+        }
+        <label class="field"><span>@T("debts.reverse_reason") *</span>
+            <input class="input" @bind="reverseReason" required maxlength="500" />
+        </label>
+        <button type="submit" class="btn danger block" disabled="@(Busy || string.IsNullOrWhiteSpace(reverseReason))">@T("debts.reverse")</button>
+    </form>
+</Modal>
+
+<ConfirmDialog Visible="confirmArchive" Title="@T("debts.archive")" Message="@customer?.Name" Danger="true"
+               OnConfirm="ArchiveAsync" OnCancel="() => confirmArchive = false" />
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private CustomerDto? customer;
+    private CustomerStatement? statement;
+    private List<PaymentMethodDto> methods = [];
+    private bool fromCache;
+    private DateTime? from;
+    private DateTime? to;
+    private TelegramInviteResponse? invite;
+
+    private string? opKind;
+    private decimal? amount;
+    private decimal? manualNet;
+    private Guid? paymentMethodId;
+    private string? comment;
+    private string? opError;
+    private Guid opKey;
+    private bool confirmLimit;
+    private bool confirmOverpayment;
+    private string? pendingConfirm;
+    private string? pendingConfirmText;
+
+    private OperationDto? reverseTarget;
+    private string? reverseReason;
+    private Guid reverseKey;
+    private bool confirmArchive;
+
+    private PaymentMethodDto? SelectedMethod => methods.FirstOrDefault(m => m.Id == paymentMethodId);
+
+    private string BalanceLabel => customer!.Balance > 0 ? T("debts.owes") : customer.Balance < 0 ? T("debts.advance") : T("debts.settled");
+
+    protected override async Task OnParametersSetAsync()
+    {
+        Loaded = false;
+        invite = null;
+        await LoadAsync(async () =>
+        {
+            (customer, fromCache) = await Cache.LoadAsync($"customer.{Id}", () => Api.GetAsync<CustomerDto>($"customers/{Id}"));
+            if (customer is null)
+            {
+                // Offline and not cached in detail: fall back to the cached list row (V5 offline debts).
+                var list = await Cache.GetAsync<PagedResult<CustomerListItem>>("customers");
+                var row = list?.Items.FirstOrDefault(c => c.Id == Id);
+                if (row is not null)
+                {
+                    customer = new CustomerDto(row.Id, row.Name, row.Phone, row.Balance, row.DebtLimit, row.DebtLimit, null, row.LastOperationAt,
+                        null, null, false, Auth.Language, row.TelegramLinked, row.IsArchived, DateTimeOffset.MinValue);
+                    fromCache = true;
+                }
+            }
+
+            (var pms, _) = await Cache.LoadAsync("payment-methods", () => Api.GetAsync<List<PaymentMethodDto>>("shop/payment-methods"));
+            methods = pms ?? [];
+            if (!fromCache)
+            {
+                await FetchStatementAsync();
+            }
+        });
+    }
+
+    private async Task FetchStatementAsync()
+    {
+        var query = new List<string>();
+        if (from is { } f) query.Add($"from={Fmt.Iso(DateOnly.FromDateTime(f))}");
+        if (to is { } t) query.Add($"to={Fmt.Iso(DateOnly.FromDateTime(t))}");
+        statement = await Api.GetAsync<CustomerStatement>($"customers/{Id}/statement?{string.Join('&', query)}");
+    }
+
+    private Task LoadStatementAsync() => RunAsync(FetchStatementAsync);
+
+    private void OpenOperation(string kind)
+    {
+        opKind = kind;
+        amount = null;
+        manualNet = null;
+        comment = null;
+        opError = null;
+        confirmLimit = false;
+        confirmOverpayment = false;
+        opKey = Guid.NewGuid();
+        paymentMethodId = methods.Where(m => m.IsActive).OrderByDescending(m => m.IsCash).ThenBy(m => m.SortOrder).FirstOrDefault()?.Id;
+    }
+
+    private void CloseOperation() => opKind = null;
+
+    private async Task SubmitOperationAsync(bool addLimit, bool addOverpayment)
+    {
+        if (opKind is null || !Fmt.IsValidAmount(amount) || Busy)
+        {
+            return;
+        }
+
+        confirmLimit |= addLimit;
+        confirmOverpayment |= addOverpayment;
+        var request = new CreateOperationRequest(Id, opKind, amount!.Value, opKind == "DebtRepayment" ? paymentMethodId : null,
+            opKind == "DebtRepayment" ? manualNet : null, string.IsNullOrWhiteSpace(comment) ? null : comment.Trim(), confirmLimit, confirmOverpayment);
+
+        Busy = true;
+        opError = null;
+        try
+        {
+            var response = await Api.PostAsync<CreateOperationResponse>("operations", request, opKey);
+            Toast.Ok($"{T("debts.operation_saved")} · {Money(response.CustomerBalance)}");
+            opKind = null;
+            Busy = false;
+            await OnParametersSetAsync();
+        }
+        catch (ApiException ex) when (ex.NeedsConfirmation)
+        {
+            pendingConfirm = ex.Code;
+            pendingConfirmText = ConfirmText(ex);
+        }
+        catch (ApiException ex) when (ex.IsNetwork && HasFeature("Offline"))
+        {
+            // Same key = ClientCommandId, so a request that actually reached the server is never duplicated.
+            await Queue.EnqueueAsync(SyncCommandTypes.CreateOperation, request, $"{T($"op.{opKind}")} · {customer?.Name}", request.Amount, opKey);
+            Toast.Show(T("debts.operation_queued"));
+            opKind = null;
+        }
+        catch (ApiException ex)
+        {
+            opError = ErrorText(ex);
+        }
+        finally
+        {
+            Busy = false;
+        }
+    }
+
+    private string ConfirmText(ApiException ex)
+    {
+        var text = UiTexts.Error(Auth.Language, ex.Code);
+        if (ex.Code == "limit_exceeded_needs_confirm" && Dec(ex.Detail("limit")) is { } limit && Dec(ex.Detail("newBalance")) is { } nb)
+        {
+            text += $"\n{T("debts.limit")}: {Money(limit)} → {Money(nb)}";
+        }
+        else if (ex.Code == "overpayment_needs_confirm" && Dec(ex.Detail("advance")) is { } adv)
+        {
+            text += $"\n{T("debts.advance")}: {Money(adv)}";
+        }
+
+        return text;
+    }
+
+    private static decimal? Dec(string? raw) =>
+        decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) ? v : null;
+
+    private async Task ConfirmPendingAsync()
+    {
+        var code = pendingConfirm;
+        pendingConfirm = null;
+        await SubmitOperationAsync(code == "limit_exceeded_needs_confirm", code == "overpayment_needs_confirm");
+    }
+
+    private void OpenReverse(OperationDto op)
+    {
+        reverseTarget = op;
+        reverseReason = null;
+        opError = null;
+        reverseKey = Guid.NewGuid();
+    }
+
+    private async Task ReverseAsync()
+    {
+        if (reverseTarget is null || string.IsNullOrWhiteSpace(reverseReason))
+        {
+            return;
+        }
+
+        Busy = true;
+        opError = null;
+        try
+        {
+            await Api.PostAsync<CreateOperationResponse>($"operations/{reverseTarget.Id}/reverse", new ReverseOperationRequest(reverseReason.Trim()), reverseKey);
+            Toast.Ok(T("debts.reversed"));
+            reverseTarget = null;
+            Busy = false;
+            await OnParametersSetAsync();
+        }
+        catch (ApiException ex)
+        {
+            opError = ErrorText(ex);
+        }
+        finally
+        {
+            Busy = false;
+        }
+    }
+
+    private Task InviteAsync() => RunAsync(async () => invite = await Api.PostAsync<TelegramInviteResponse>($"customers/{Id}/telegram-invite", null));
+
+    private Task RemindAsync() => RunAsync(async () =>
+    {
+        await Api.PostAsync($"customers/{Id}/reminders");
+        customer = await Api.GetAsync<CustomerDto>($"customers/{Id}");
+    }, "debts.reminder_sent");
+
+    private async Task ArchiveAsync()
+    {
+        confirmArchive = false;
+        if (await RunAsync(() => Api.PostAsync($"customers/{Id}/archive"), "common.saved"))
+        {
+            Nav.NavigateTo("debts");
+        }
+    }
+
+    private async Task RestoreAsync()
+    {
+        if (await RunAsync(() => Api.PostAsync($"customers/{Id}/restore"), "common.saved"))
+        {
+            await OnParametersSetAsync();
+        }
+    }
+
+    /// <summary>Mirror of the API's statement response (defined in Application, not in Contracts).</summary>
+    private sealed record CustomerStatement(CustomerDto Customer, decimal OpeningBalance, decimal ClosingBalance, IReadOnlyList<OperationDto> Operations);
+}

@@ -1,0 +1,193 @@
+@page "/branches"
+@inherits AppPage
+
+<PageTitle>@T("branch.title")</PageTitle>
+<PageHeader Title="@T("branch.title")" Back="more" />
+<div class="content stack">
+    <ErrorBanner Message="@Error" />
+    @if (!HasFeature("MultiBranch"))
+    {
+        <div class="alert info">@T("branch.single_hint") <a href="billing">@T("bill.title")</a></div>
+    }
+    @if (!Loaded)
+    {
+        <Loading />
+    }
+    else
+    {
+        @foreach (var b in branches)
+        {
+            <section class="card stack">
+                <div class="row">
+                    <h2 class="h3 grow">@b.Name @if (b.IsMain) { <span class="chip info">@T("branch.main")</span> } @if (!b.IsActive) { <span class="chip bad">@T("common.archived")</span> }</h2>
+                    <button type="button" class="btn ghost small" @onclick="() => EditBranch(b)">✎</button>
+                </div>
+                @if (!string.IsNullOrEmpty(b.Address)) { <small class="muted">@b.Address</small> }
+
+                <h3 class="small muted">@T("branch.warehouses")</h3>
+                <div class="list">
+                    @foreach (var w in warehouses.Where(w => w.BranchId == b.Id))
+                    {
+                        <div class="list-item"><span class="grow">🏬 @w.Name</span>@if (w.IsDefault) { <span class="chip">@T("branch.default")</span> }</div>
+                    }
+                </div>
+                <button type="button" class="btn ghost small" @onclick="() => OpenWarehouse(b.Id)">＋ @T("branch.new_wh")</button>
+
+                <h3 class="small muted">@T("branch.accounts")</h3>
+                <div class="list">
+                    @foreach (var a in accounts.Where(a => a.BranchId == b.Id))
+                    {
+                        <button type="button" class="list-item" @onclick="() => EditAccount(a)">
+                            <span class="grow">@AccountIcon(a.Kind) @a.Name <small class="muted">@T("acc.kind." + a.Kind)</small></span>
+                            @if (!a.IsActive) { <span class="chip bad">@T("common.archived")</span> }
+                            <span class="num">@Money(a.Balance)</span>
+                        </button>
+                    }
+                </div>
+                <button type="button" class="btn ghost small" @onclick="() => NewAccount(b.Id)">＋ @T("branch.new_account")</button>
+            </section>
+        }
+    }
+</div>
+@if (HasFeature("MultiBranch"))
+{
+    <button type="button" class="fab" aria-label="@T("branch.new")" @onclick="NewBranch">＋</button>
+}
+
+<Modal Visible="branchForm" Title="@(branchId is null ? T("branch.new") : T("common.edit"))" OnClose="() => branchForm = false">
+    <form class="stack" @onsubmit="SaveBranchAsync">
+        <label class="field"><span>@T("common.name") *</span><input class="input" @bind="name" maxlength="120" required /></label>
+        <label class="field"><span>@T("set.address")</span><input class="input" @bind="address" maxlength="250" /></label>
+        @if (branchId is not null) { <label class="check"><input type="checkbox" @bind="active" /> @T("common.active")</label> }
+        <button type="submit" class="btn primary block" disabled="@(Busy || string.IsNullOrWhiteSpace(name))">@T("common.save")</button>
+    </form>
+</Modal>
+
+<Modal Visible="warehouseFor is not null" Title="@T("branch.new_wh")" OnClose="() => warehouseFor = null">
+    <form class="stack" @onsubmit="SaveWarehouseAsync">
+        <label class="field"><span>@T("common.name") *</span><input class="input" @bind="name" maxlength="120" required /></label>
+        <button type="submit" class="btn primary block" disabled="@(Busy || string.IsNullOrWhiteSpace(name))">@T("common.save")</button>
+    </form>
+</Modal>
+
+<Modal Visible="accountForm" Title="@(accountId is null ? T("branch.new_account") : T("common.edit"))" OnClose="() => accountForm = false">
+    <form class="stack" @onsubmit="SaveAccountAsync">
+        <label class="field"><span>@T("common.name") *</span><input class="input" @bind="name" maxlength="120" required /></label>
+        <label class="field"><span>@T("common.type")</span>
+            <select class="input" @bind="kind">
+                @foreach (var k in Kinds) { <option value="@k">@T("acc.kind." + k)</option> }
+            </select>
+        </label>
+        @if (accountId is not null) { <label class="check"><input type="checkbox" @bind="active" /> @T("common.active")</label> }
+        <button type="submit" class="btn primary block" disabled="@(Busy || string.IsNullOrWhiteSpace(name))">@T("common.save")</button>
+    </form>
+</Modal>
+
+@code {
+    private static readonly string[] Kinds = ["Cash", "Bank", "Wallet"];
+    private List<BranchDto> branches = [];
+    private List<WarehouseDto> warehouses = [];
+    private List<MoneyAccountDto> accounts = [];
+
+    private bool branchForm, accountForm, active = true;
+    private Guid? branchId, warehouseFor, accountId, accountBranch;
+    private string name = "", kind = "Cash";
+    private string? address;
+
+    private static string AccountIcon(string kind) => kind switch { "Cash" => "💵", "Bank" => "🏦", _ => "📱" };
+
+    protected override Task OnInitializedAsync() => LoadAsync(FetchAsync);
+
+    private async Task FetchAsync()
+    {
+        branches = await Api.GetAsync<List<BranchDto>>("shop/branches");
+        warehouses = await Api.GetAsync<List<WarehouseDto>>("shop/warehouses");
+        accounts = await Api.GetAsync<List<MoneyAccountDto>>("shop/accounts");
+    }
+
+    private void NewBranch()
+    {
+        branchId = null;
+        name = "";
+        address = null;
+        active = true;
+        branchForm = true;
+    }
+
+    private void EditBranch(BranchDto b)
+    {
+        branchId = b.Id;
+        name = b.Name;
+        address = b.Address;
+        active = b.IsActive;
+        branchForm = true;
+    }
+
+    private void OpenWarehouse(Guid branch)
+    {
+        name = "";
+        warehouseFor = branch;
+    }
+
+    private void NewAccount(Guid branch)
+    {
+        accountId = null;
+        accountBranch = branch;
+        name = "";
+        kind = "Cash";
+        active = true;
+        accountForm = true;
+    }
+
+    private void EditAccount(MoneyAccountDto a)
+    {
+        accountId = a.Id;
+        accountBranch = a.BranchId;
+        name = a.Name;
+        kind = a.Kind;
+        active = a.IsActive;
+        accountForm = true;
+    }
+
+    private async Task SaveBranchAsync()
+    {
+        var request = new SaveBranchRequest(name.Trim(), string.IsNullOrWhiteSpace(address) ? null : address.Trim(), active);
+        if (await RunAsync(async () =>
+            {
+                if (branchId is null) await Api.PostAsync<BranchDto>("shop/branches", request);
+                else await Api.PutAsync($"shop/branches/{branchId}", request);
+                await FetchAsync();
+            }, "common.saved"))
+        {
+            branchForm = false;
+        }
+    }
+
+    private async Task SaveWarehouseAsync()
+    {
+        if (warehouseFor is not { } branch) return;
+        if (await RunAsync(async () =>
+            {
+                await Api.PostAsync<WarehouseDto>("shop/warehouses", new CreateWarehouseRequest(branch, name.Trim()));
+                await FetchAsync();
+            }, "common.saved"))
+        {
+            warehouseFor = null;
+        }
+    }
+
+    private async Task SaveAccountAsync()
+    {
+        if (accountBranch is not { } branch) return;
+        var request = new SaveMoneyAccountRequest(branch, name.Trim(), kind, active);
+        if (await RunAsync(async () =>
+            {
+                if (accountId is null) await Api.PostAsync<MoneyAccountDto>("shop/accounts", request);
+                else await Api.PutAsync($"shop/accounts/{accountId}", request);
+                await FetchAsync();
+            }, "common.saved"))
+        {
+            accountForm = false;
+        }
+    }
+}

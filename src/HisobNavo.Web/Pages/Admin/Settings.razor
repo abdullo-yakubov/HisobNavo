@@ -1,0 +1,160 @@
+@page "/settings"
+@inherits AppPage
+
+<PageTitle>@T("set.title")</PageTitle>
+<PageHeader Title="@T("set.title")" Back="more" />
+<div class="content stack">
+    <ErrorBanner Message="@Error" />
+
+    <section class="card stack">
+        <h2 class="h3">@T("common.language")</h2>
+        <LanguagePicker />
+    </section>
+
+    @if (Can("SettingsManage"))
+    {
+        @if (settings is null)
+        {
+            <Loading />
+        }
+        else
+        {
+            <form class="card stack" @onsubmit="SaveSettingsAsync">
+                <h2 class="h3">@T("set.shop")</h2>
+                <label class="field"><span>@T("common.name") *</span><input class="input" @bind="name" maxlength="120" required /></label>
+                <label class="field"><span>@T("set.address")</span><input class="input" @bind="address" maxlength="250" /></label>
+                <label class="field"><span>@T("set.shop_language")</span>
+                    <select class="input" @bind="shopLanguage">
+                        @foreach (var l in UiTexts.Languages) { <option value="@l">@l.ToUpperInvariant()</option> }
+                    </select>
+                </label>
+                <AmountInput Label="@T("set.default_limit")" @bind-Value="defaultLimit" Hint="@T("set.default_limit_hint")" />
+                <label class="field"><span>@T("set.reminder_template")</span>
+                    <textarea class="input" rows="3" maxlength="500" @bind="reminderTemplate"></textarea>
+                    <small class="muted">@T("set.reminder_hint")</small>
+                </label>
+                <label class="check"><input type="checkbox" @bind="requireShift" /> @T("set.require_shift")</label>
+                <label class="check"><input type="checkbox" @bind="allowNegative" /> @T("set.allow_negative")</label>
+                <label class="check"><input type="checkbox" @bind="assistant" disabled="@(!HasFeature("Assistant"))" /> @T("set.assistant_enabled")</label>
+                <button type="submit" class="btn primary block" disabled="@(Busy || string.IsNullOrWhiteSpace(name))">@T("common.save")</button>
+            </form>
+        }
+    }
+
+    @if (shops.Count > 1)
+    {
+        <section class="card stack">
+            <h2 class="h3">@T("auth.switch_shop")</h2>
+            <div class="list">
+                @foreach (var s in shops)
+                {
+                    <button type="button" class="list-item" disabled="@(s.ShopId == Auth.Me?.ShopId)" @onclick="() => switchTarget = s">
+                        <span class="avatar">@Fmt.Initials(s.ShopName)</span>
+                        <span class="grow">@s.ShopName <small class="muted" style="display:block">@T("role." + s.Role)</small></span>
+                        @if (s.ShopId == Auth.Me?.ShopId) { <span class="chip ok">✓</span> }
+                    </button>
+                }
+            </div>
+        </section>
+    }
+
+    <form class="card stack" @onsubmit="ChangePasswordAsync">
+        <h2 class="h3">@T("auth.change_password")</h2>
+        <label class="field"><span>@T("auth.current_password")</span><input class="input" type="password" autocomplete="current-password" @bind="currentPassword" /></label>
+        <label class="field"><span>@T("auth.new_password")</span><input class="input" type="password" autocomplete="new-password" minlength="8" @bind="newPassword" /></label>
+        <label class="field"><span>@T("set.repeat_password")</span><input class="input" type="password" autocomplete="new-password" @bind="repeatPassword" /></label>
+        @if (!string.IsNullOrEmpty(repeatPassword) && repeatPassword != newPassword) { <small class="debt">@T("set.password_mismatch")</small> }
+        <button type="submit" class="btn secondary block" disabled="@(Busy || !PasswordValid)">@T("common.save")</button>
+    </form>
+
+    <button type="button" class="btn danger block" @onclick="LogoutAsync">@T("auth.logout")</button>
+</div>
+
+<Modal Visible="switchTarget is not null" Title="@T("auth.switch_shop")" OnClose="() => switchTarget = null">
+    <form class="stack" @onsubmit="SwitchAsync">
+        <p>@switchTarget?.ShopName</p>
+        <label class="field"><span>@T("auth.password")</span><input class="input" type="password" autocomplete="current-password" @bind="switchPassword" required /></label>
+        <button type="submit" class="btn primary block" disabled="@(Busy || string.IsNullOrEmpty(switchPassword))">@T("common.confirm")</button>
+    </form>
+</Modal>
+
+@code {
+    private ShopSettingsDto? settings;
+    private List<ShopChoice> shops = [];
+    private string name = "", shopLanguage = "tg";
+    private string? address, reminderTemplate;
+    private decimal? defaultLimit;
+    private bool requireShift, allowNegative, assistant;
+    private string currentPassword = "", newPassword = "", repeatPassword = "";
+    private ShopChoice? switchTarget;
+    private string switchPassword = "";
+
+    private bool PasswordValid => currentPassword.Length > 0 && newPassword.Length >= 8 && newPassword == repeatPassword;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            shops = await Api.GetAsync<List<ShopChoice>>("auth/shops");
+            if (Can("SettingsManage"))
+            {
+                Apply(await Api.GetAsync<ShopSettingsDto>("shop/settings"));
+            }
+        }
+        catch (ApiException ex)
+        {
+            Error = ErrorText(ex);
+        }
+    }
+
+    private void Apply(ShopSettingsDto s)
+    {
+        settings = s;
+        name = s.Name;
+        address = s.Address;
+        shopLanguage = s.Language;
+        defaultLimit = s.DefaultDebtLimit;
+        reminderTemplate = s.ReminderTemplate;
+        requireShift = s.RequireShiftForSales;
+        allowNegative = s.AllowNegativeStock;
+        assistant = s.AssistantEnabled;
+    }
+
+    private Task SaveSettingsAsync() => RunAsync(async () =>
+    {
+        var request = new ShopSettingsDto(name.Trim(), string.IsNullOrWhiteSpace(address) ? null : address.Trim(), shopLanguage, defaultLimit,
+            string.IsNullOrWhiteSpace(reminderTemplate) ? null : reminderTemplate.Trim(), assistant, allowNegative, requireShift);
+        Apply(await Api.PutAsync<ShopSettingsDto>("shop/settings", request));
+        await Auth.LoadMeAsync();
+    }, "common.saved");
+
+    private Task ChangePasswordAsync() => RunAsync(async () =>
+    {
+        await Api.PostAsync("auth/change-password", new ChangePasswordRequest(currentPassword, newPassword));
+        currentPassword = newPassword = repeatPassword = "";
+    }, "common.saved");
+
+    private async Task SwitchAsync()
+    {
+        if (switchTarget is null || Auth.Me is null)
+        {
+            return;
+        }
+
+        var target = switchTarget;
+        var phone = Auth.Me.Phone;
+        var ok = await RunAsync(() => Auth.LoginAsync(phone, switchPassword, target.ShopId));
+        switchPassword = "";
+        if (ok)
+        {
+            switchTarget = null;
+            Nav.NavigateTo("", forceLoad: false);
+        }
+    }
+
+    private async Task LogoutAsync()
+    {
+        await Auth.LogoutAsync();
+        Nav.NavigateTo("login");
+    }
+}

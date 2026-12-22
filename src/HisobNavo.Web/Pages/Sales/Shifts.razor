@@ -1,0 +1,121 @@
+@page "/shifts"
+@inherits AppPage
+
+<PageTitle>@T("shift.title")</PageTitle>
+<PageHeader Title="@T("shift.title")" Back="sales" />
+<div class="content stack">
+    <ErrorBanner Message="@Error" />
+    @if (!Loaded)
+    {
+        <Loading />
+    }
+    else
+    {
+        <section class="card stack">
+            <h2>@T("shift.current")</h2>
+            @if (current is null)
+            {
+                <p class="muted">@T("shift.none")</p>
+                @if (Can("ShiftOperate"))
+                {
+                    <label class="field"><span>@T("common.account")</span>
+                        <select class="input" @bind="accountId">
+                            @foreach (var a in accounts.Where(a => a.Kind == "Cash" && a.IsActive))
+                            {
+                                <option value="@a.Id">@a.Name</option>
+                            }
+                        </select>
+                    </label>
+                    <AmountInput Label="@T("shift.opening_cash")" @bind-Value="openingCash" AllowZero="true" />
+                    <button type="button" class="btn primary block" disabled="@(Busy || accountId is null)" @onclick="OpenAsync">@T("shift.open")</button>
+                }
+            }
+            else
+            {
+                <div class="row small"><span class="grow">@T("common.date")</span><span>@Fmt.DateTime(current.OpenedAt)</span></div>
+                <div class="row small"><span class="grow">@T("shift.opening_cash")</span><span class="num">@Money(current.OpeningCash)</span></div>
+                <div class="row small"><span class="grow">@T("dash.sales_today")</span><span class="num">@Money(current.SalesTotal)</span></div>
+                <div class="row small"><span class="grow">+ / −</span><span class="num">@Money(current.CashIn) / @Money(current.CashOut)</span></div>
+                <div class="row"><strong class="grow">@T("shift.expected")</strong><strong class="num">@Money(current.CurrentExpectedCash)</strong></div>
+                <AmountInput Label="@T("shift.actual")" @bind-Value="actualCash" AllowZero="true" />
+                @if (actualCash is { } actual && actual != current.CurrentExpectedCash)
+                {
+                    <div class="alert warn">@T("shift.discrepancy"): @Money(actual - current.CurrentExpectedCash)</div>
+                    <label class="field"><span>@T("shift.discrepancy_comment") *</span><input class="input" @bind="closeComment" maxlength="500" /></label>
+                }
+                <button type="button" class="btn danger block" disabled="@(Busy || actualCash is null)" @onclick="CloseAsync">@T("shift.close")</button>
+            }
+        </section>
+
+        <h2>@T("shift.title")</h2>
+        @if (history.Count == 0)
+        {
+            <EmptyState Text="@T("common.empty")" />
+        }
+        <div class="list">
+            @foreach (var s in history)
+            {
+                <div class="list-item">
+                    <span class="grow" style="min-width:0">
+                        <span style="display:block">@Fmt.DateTime(s.OpenedAt) — @(s.ClosedAt is { } c ? Fmt.Time(c) : "…") <StatusChip Value="@s.Status" Prefix="shift." /></span>
+                        <small class="muted">@s.UserName · @T("dash.sales_today"): @Money(s.SalesTotal)</small>
+                    </span>
+                    @if (s.Discrepancy is { } d && d != 0)
+                    {
+                        <span class="num @(d < 0 ? "debt" : "advance")" title="@s.CloseComment">@Money(d)</span>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private ShiftDto? current;
+    private List<ShiftDto> history = [];
+    private List<MoneyAccountDto> accounts = [];
+    private Guid? accountId;
+    private decimal? openingCash;
+    private decimal? actualCash;
+    private string? closeComment;
+
+    protected override Task OnInitializedAsync() => ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        await LoadAsync(async () =>
+        {
+            current = await Api.GetOrDefaultAsync<ShiftDto>("shifts/current");
+            var userFilter = Can("ShiftsViewAll") ? "" : $"&userId={Auth.Me!.UserId}";
+            history = (await Api.GetAsync<PagedResult<ShiftDto>>($"shifts?pageSize=30{userFilter}")).Items.ToList();
+            if (current is null && accounts.Count == 0)
+            {
+                accounts = await Api.GetAsync<List<MoneyAccountDto>>("shop/accounts");
+                accountId = accounts.FirstOrDefault(a => a.Kind == "Cash" && a.IsActive)?.Id;
+            }
+        });
+    }
+
+    private async Task OpenAsync()
+    {
+        if (await RunAsync(() => Api.PostAsync<ShiftDto>("shifts", new OpenShiftRequest(null, accountId!.Value, openingCash ?? 0m)), "common.saved"))
+        {
+            await ReloadAsync();
+        }
+    }
+
+    private async Task CloseAsync()
+    {
+        if (current is null || actualCash is null)
+        {
+            return;
+        }
+
+        if (await RunAsync(() => Api.PostAsync<ShiftDto>($"shifts/{current.Id}/close", new CloseShiftRequest(actualCash.Value, string.IsNullOrWhiteSpace(closeComment) ? null : closeComment.Trim())), "common.saved"))
+        {
+            actualCash = null;
+            closeComment = null;
+            await ReloadAsync();
+        }
+    }
+}

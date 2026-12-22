@@ -1,0 +1,174 @@
+@page "/assistant"
+@inherits AppPage
+
+<PageTitle>@T("ai.title")</PageTitle>
+<PageHeader Title="@T("ai.title")" Back="more" />
+<div class="content stack">
+    @if (!HasFeature("Assistant"))
+    {
+        <div class="alert warn">@T("bill.feature_locked") <a href="billing">@T("bill.title")</a></div>
+    }
+    else if (Auth.Me?.AssistantEnabled != true)
+    {
+        <div class="alert info">@T("ai.disabled") @if (Can("SettingsManage")) { <a href="settings">@T("set.title")</a> }</div>
+    }
+    else
+    {
+        <div class="alert info small">@T("ai.readonly")</div>
+        <ErrorBanner Message="@Error" />
+
+        @foreach (var turn in history)
+        {
+            <div class="bubble me">@turn.Question</div>
+            <div class="bubble bot card stack">
+                <p style="margin:0;white-space:pre-line">@turn.Answer.Text</p>
+                @if (turn.Answer.Rows.Count > 0)
+                {
+                    <div class="list">
+                        @foreach (var r in turn.Answer.Rows)
+                        {
+                            <div class="row small"><span class="grow">@r.Label</span><span class="num">@FormatRow(r)</span></div>
+                        }
+                    </div>
+                }
+                @if (turn.Answer.PeriodFrom is not null)
+                {
+                    <small class="muted">@T("ai.period"): @Fmt.Date(turn.Answer.PeriodFrom) — @Fmt.Date(turn.Answer.PeriodTo)</small>
+                }
+                @if (!string.IsNullOrEmpty(turn.Answer.Formula)) { <small class="muted">@T("ai.formula"): @turn.Answer.Formula</small> }
+                @if (turn.Answer.InsufficientData) { <small class="chip warn">@T("ai.insufficient")</small> }
+                @if (turn.Answer.ProposedAction is { Kind: "purchase_draft", Lines.Count: > 0 } action && Can("PurchasesManage"))
+                {
+                    <button type="button" class="btn secondary small" @onclick="() => OpenDraft(action)">📋 @T("ai.create_draft")</button>
+                }
+            </div>
+        }
+
+        @if (Busy) { <Loading /> }
+
+        <div class="chips-row" style="display:flex;flex-wrap:wrap;gap:8px">
+            @foreach (var s in suggestions)
+            {
+                <button type="button" class="chip" disabled="@Busy" @onclick="() => AskAsync(s)">@s</button>
+            }
+        </div>
+
+        <form class="row" @onsubmit="() => AskAsync(question)">
+            <input class="input grow" placeholder="@T("ai.placeholder")" maxlength="300" @bind="question" />
+            <button type="submit" class="btn primary" disabled="@(Busy || string.IsNullOrWhiteSpace(question))">➤</button>
+        </form>
+    }
+</div>
+
+<Modal Visible="draft is not null" Title="@T("ai.create_draft")" OnClose="() => draft = null">
+    @if (draft is not null)
+    {
+        <form class="stack" @onsubmit="ConfirmDraftAsync">
+            <ErrorBanner Message="@draftError" />
+            <label class="field"><span>@T("sup.title") *</span>
+                <select class="input" @bind="supplierId">
+                    <option value="">—</option>
+                    @foreach (var s in suppliers) { <option value="@s.Id">@s.Name</option> }
+                </select>
+            </label>
+            <label class="field"><span>@T("common.warehouse") *</span>
+                <select class="input" @bind="warehouseId">
+                    @foreach (var w in warehouses) { <option value="@w.Id">@w.Name</option> }
+                </select>
+            </label>
+            <div class="list">
+                @foreach (var l in draft.Lines)
+                {
+                    <div class="row small"><span class="grow">@l.ProductName</span><span class="num">@Fmt.Qty(l.Quantity) × @Fmt.Amount(l.UnitCost)</span></div>
+                }
+            </div>
+            <div class="row"><strong class="grow">@T("common.total")</strong><strong class="num">@Money(draft.Lines.Sum(l => Math.Round(l.Quantity * l.UnitCost, 2, MidpointRounding.AwayFromZero)))</strong></div>
+            <small class="muted">@T("ai.draft_hint")</small>
+            <button type="submit" class="btn primary block" disabled="@(Busy || supplierId is null || warehouseId is null)">@T("common.confirm")</button>
+        </form>
+    }
+</Modal>
+
+@code {
+    private sealed record Turn(string Question, AssistantAnswerDto Answer);
+
+    private readonly List<Turn> history = [];
+    private IReadOnlyList<string> suggestions = [];
+    private string question = "";
+
+    private AssistantAction? draft;
+    private string? draftError;
+    private Guid? supplierId, warehouseId;
+    private List<SupplierDto> suppliers = [];
+    private List<WarehouseDto> warehouses = [];
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        suggestions = [T("ai.s1"), T("ai.s2"), T("ai.s3"), T("ai.s4")];
+    }
+
+    private string FormatRow(AssistantRow r) => r.Unit switch
+    {
+        "TJS" => Money(r.Value),
+        null => Fmt.Qty(r.Value),
+        "percent" => Fmt.Percent(r.Value),
+        _ => Fmt.Qty(r.Value) + " " + T("unit." + r.Unit),
+    };
+
+    private async Task AskAsync(string text)
+    {
+        text = text.Trim();
+        if (text.Length == 0 || Busy) return;
+        AssistantAnswerDto? answer = null;
+        await RunAsync(async () => answer = await Api.PostAsync<AssistantAnswerDto>("assistant/ask", new AssistantAskRequest(text, Auth.Language)));
+        if (answer is not null)
+        {
+            history.Add(new Turn(text, answer));
+            if (answer.Suggestions.Count > 0) suggestions = answer.Suggestions;
+            question = "";
+        }
+    }
+
+    private async Task OpenDraft(AssistantAction action)
+    {
+        draftError = null;
+        supplierId = action.SupplierId;
+        draft = action;
+        try
+        {
+            if (suppliers.Count == 0) suppliers = (await Api.GetAsync<PagedResult<SupplierDto>>("suppliers?pageSize=200")).Items.ToList();
+            if (warehouses.Count == 0) warehouses = (await Api.GetAsync<List<WarehouseDto>>("shop/warehouses")).Where(w => w.IsActive).ToList();
+            warehouseId ??= warehouses.FirstOrDefault(w => w.IsDefault)?.Id ?? warehouses.FirstOrDefault()?.Id;
+        }
+        catch (ApiException ex)
+        {
+            draftError = ErrorText(ex);
+        }
+    }
+
+    private async Task ConfirmDraftAsync()
+    {
+        if (draft is null || supplierId is not { } sid || warehouseId is not { } wid) return;
+        PurchaseOrderDto? po = null;
+        try
+        {
+            Busy = true;
+            po = await Api.PostAsync<PurchaseOrderDto>("assistant/purchase-draft/confirm", new ConfirmPurchaseDraftRequest(sid, wid, draft.Lines));
+        }
+        catch (ApiException ex)
+        {
+            draftError = ErrorText(ex);
+        }
+        finally
+        {
+            Busy = false;
+        }
+
+        if (po is not null)
+        {
+            draft = null;
+            Nav.NavigateTo($"purchase-orders/{po.Id}");
+        }
+    }
+}

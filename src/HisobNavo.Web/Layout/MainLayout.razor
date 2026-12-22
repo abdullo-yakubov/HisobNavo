@@ -1,0 +1,145 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject AuthState Auth
+@inject NetworkState Network
+@inject OfflineQueue Queue
+@inject ApiClient Api
+@inject NavigationManager Nav
+@inject ToastService Toast
+
+@if (!Auth.Initialized)
+{
+    <div class="auth-wrap"><div class="brand">HisobNavo</div></div>
+}
+else if (IsPublicPage)
+{
+    <div class="auth-wrap">@Body</div>
+}
+else if (Auth.IsAuthenticated)
+{
+    <div class="app">
+        @if (!Network.IsOnline)
+        {
+            <div class="net-banner" role="status">@Auth.T("sync.offline")
+                @if (Queue.PendingCount > 0) { <a href="sync"> · @Auth.T("sync.pending"): @Queue.PendingCount</a> }
+            </div>
+        }
+        else if (Queue.AttentionCount > 0)
+        {
+            <div class="net-banner" role="status"><a href="sync">@Auth.T("sync.attention"): @Queue.AttentionCount</a></div>
+        }
+        else if (Queue.PendingCount > 0)
+        {
+            <div class="net-banner" role="status"><a href="sync">@Auth.T("sync.pending"): @Queue.PendingCount</a></div>
+        }
+        @Body
+        <BottomNav />
+    </div>
+}
+<ToastHost />
+
+@code {
+    private static readonly string[] PublicPages = ["login", "register"];
+
+    private bool IsPublicPage
+    {
+        get
+        {
+            var path = Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Trim('/');
+            return PublicPages.Contains(path, StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Auth.Changed += OnChanged;
+        Queue.Changed += OnChanged;
+        Network.Changed += OnNetworkChanged;
+        Api.SessionExpired += OnSessionExpired;
+        Nav.LocationChanged += OnLocationChanged;
+
+        await Network.InitAsync();
+        await Auth.InitAsync();
+        if (Auth.IsAuthenticated)
+        {
+            await Queue.LoadAsync();
+            if (Network.IsOnline)
+            {
+                _ = FlushAsync();
+            }
+        }
+
+        EnsureRoute();
+    }
+
+    private void EnsureRoute()
+    {
+        if (!Auth.IsAuthenticated && !IsPublicPage)
+        {
+            Nav.NavigateTo("login");
+        }
+        else if (Auth.IsAuthenticated && IsPublicPage)
+        {
+            Nav.NavigateTo("");
+        }
+    }
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        if (Auth.Initialized)
+        {
+            EnsureRoute();
+        }
+    }
+
+    private void OnChanged() => InvokeAsync(() =>
+    {
+        if (Auth.Initialized)
+        {
+            EnsureRoute();
+        }
+
+        StateHasChanged();
+    });
+
+    private void OnNetworkChanged() => InvokeAsync(async () =>
+    {
+        StateHasChanged();
+        if (Network.IsOnline && Auth.IsAuthenticated)
+        {
+            await FlushAsync();
+        }
+    });
+
+    private async Task FlushAsync()
+    {
+        try
+        {
+            var synced = await Queue.FlushAsync();
+            if (synced > 0)
+            {
+                Toast.Ok($"{Auth.T("sync.done")}: {synced}");
+            }
+        }
+        catch (ApiException)
+        {
+            // Queue keeps failed items with their status; the /sync page shows details.
+        }
+    }
+
+    private void OnSessionExpired() => InvokeAsync(async () =>
+    {
+        await Auth.ClearAsync();
+        Toast.Error(UiTexts.Error(Auth.Language, "session_expired"));
+        Nav.NavigateTo("login");
+    });
+
+    public void Dispose()
+    {
+        Auth.Changed -= OnChanged;
+        Queue.Changed -= OnChanged;
+        Network.Changed -= OnNetworkChanged;
+        Api.SessionExpired -= OnSessionExpired;
+        Nav.LocationChanged -= OnLocationChanged;
+    }
+}

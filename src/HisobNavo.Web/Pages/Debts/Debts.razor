@@ -1,0 +1,163 @@
+@page "/debts"
+@inherits AppPage
+
+<PageTitle>@T("debts.title")</PageTitle>
+<PageHeader Title="@T("debts.title")" />
+<div class="content stack">
+    <input class="input search" type="search" placeholder="@T("common.search")" value="@search" @oninput="OnSearch" aria-label="@T("common.search")" />
+    <div class="tabs" role="tablist">
+        @foreach (var (key, label) in Filters)
+        {
+            <button type="button" role="tab" aria-selected="@(filter == key)" class="@(filter == key ? "active" : "")" @onclick="() => SetFilter(key)">@T(label)</button>
+        }
+    </div>
+    <label class="field">
+        <select class="input" value="@sort" @onchange="OnSort" aria-label="sort">
+            <option value="balance">@T("debts.sort_balance")</option>
+            <option value="name">@T("debts.sort_name")</option>
+            <option value="recent">@T("debts.sort_recent")</option>
+            <option value="oldest_debt">@T("debts.sort_oldest")</option>
+        </select>
+    </label>
+    <ErrorBanner Message="@Error" />
+    @if (fromCache)
+    {
+        <div class="alert warn">@T("debts.cached")</div>
+    }
+    @if (!Loaded)
+    {
+        <Loading />
+    }
+    else if (items.Count == 0)
+    {
+        <EmptyState Text="@T("common.empty")">
+            @if (Can("CustomersManage"))
+            {
+                <a class="btn primary" href="debts/new">@T("debts.new_customer")</a>
+            }
+        </EmptyState>
+    }
+    else
+    {
+        <div class="list">
+            @foreach (var c in items)
+            {
+                <a class="list-item" href="debts/@c.Id">
+                    <span class="avatar">@Fmt.Initials(c.Name)</span>
+                    <span class="grow" style="min-width:0">
+                        <span class="ellipsis" style="display:block">@c.Name @(c.TelegramLinked ? "✈" : "")</span>
+                        <small class="muted">
+                            @(c.Phone ?? "—")
+                            @if (c.DebtDays is { } days && c.Balance > 0) { <text> · @days @T("debts.days")</text> }
+                            @if (c.DebtLimit is { } limit && c.Balance > limit) { <text> · <span class="debt">@T("debts.limit")!</span></text> }
+                        </small>
+                    </span>
+                    <span class="right">
+                        <MoneyText Value="c.Balance" Balance="true" Signed="true" />
+                        <small class="muted" style="display:block">@BalanceLabel(c.Balance)</small>
+                    </span>
+                </a>
+            }
+        </div>
+        <Pager Page="page" PageSize="PageSize" Total="total" OnMore="MoreAsync" />
+    }
+</div>
+@if (Can("CustomersManage"))
+{
+    <a class="fab" href="debts/new" aria-label="@T("debts.new_customer")">+</a>
+}
+
+@code {
+    private const int PageSize = 50;
+    private static readonly (string Key, string Label)[] Filters =
+    [
+        ("all", "common.all"), ("debtors", "debts.filter_debtors"), ("advances", "debts.filter_advances"), ("archived", "debts.filter_archived"),
+    ];
+
+    private readonly List<CustomerListItem> items = [];
+    private string search = "";
+    private string filter = "all";
+    private string sort = "balance";
+    private int page = 1;
+    private int total;
+    private bool fromCache;
+    private CancellationTokenSource? debounce;
+
+    protected override Task OnInitializedAsync() => ReloadAsync();
+
+    private string BalanceLabel(decimal balance) =>
+        balance > 0 ? T("debts.owes") : balance < 0 ? T("debts.advance") : T("debts.settled");
+
+    private async Task ReloadAsync()
+    {
+        page = 1;
+        items.Clear();
+        Loaded = false;
+        await LoadAsync(FetchAsync);
+    }
+
+    private async Task FetchAsync()
+    {
+        var url = $"customers?filter={filter}&sort={sort}&page={page}&pageSize={PageSize}&search={Q(search)}";
+        var isDefaultView = page == 1 && filter == "all" && sort == "balance" && search.Length == 0;
+        PagedResult<CustomerListItem>? result;
+        if (isDefaultView)
+        {
+            // The default view is cached so debts can be recorded offline for known customers (V5).
+            (result, fromCache) = await Cache.LoadAsync("customers", () => Api.GetAsync<PagedResult<CustomerListItem>>(url));
+        }
+        else
+        {
+            result = await Api.GetAsync<PagedResult<CustomerListItem>>(url);
+            fromCache = false;
+        }
+
+        if (result is not null)
+        {
+            items.AddRange(result.Items);
+            total = result.Total;
+        }
+    }
+
+    private async Task MoreAsync()
+    {
+        page++;
+        await LoadAsync(FetchAsync);
+    }
+
+    private Task SetFilter(string value)
+    {
+        filter = value;
+        return ReloadAsync();
+    }
+
+    private Task OnSort(ChangeEventArgs e)
+    {
+        sort = e.Value?.ToString() ?? "balance";
+        return ReloadAsync();
+    }
+
+    private async Task OnSearch(ChangeEventArgs e)
+    {
+        search = e.Value?.ToString()?.Trim() ?? "";
+        debounce?.Cancel();
+        debounce = new CancellationTokenSource();
+        var token = debounce.Token;
+        try
+        {
+            await Task.Delay(300, token);
+            await ReloadAsync();
+        }
+        catch (TaskCanceledException)
+        {
+            // A newer keystroke superseded this search.
+        }
+    }
+
+    public override void Dispose()
+    {
+        debounce?.Cancel();
+        debounce?.Dispose();
+        base.Dispose();
+    }
+}

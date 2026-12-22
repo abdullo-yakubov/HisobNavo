@@ -1,0 +1,36 @@
+@page "/register"
+@inherits AppPage
+
+<PageTitle>HisobNavo</PageTitle>
+<div class="auth-card stack">
+    <div class="brand">HisobNavo</div>
+    <LanguagePicker />
+    <h1>@T("auth.register")</h1>
+    <ErrorBanner Message="@Error" />
+    <form class="stack" @onsubmit="SubmitAsync">
+        <label class="field"><span>@T("auth.shop_name")</span><input class="input" @bind="shopName" required maxlength="200" /></label>
+        <label class="field"><span>@T("auth.shop_address")</span><input class="input" @bind="shopAddress" maxlength="300" /></label>
+        <label class="field"><span>@T("auth.full_name")</span><input class="input" autocomplete="name" @bind="fullName" required maxlength="200" /></label>
+        <label class="field"><span>@T("common.phone")</span><input class="input" type="tel" inputmode="tel" autocomplete="username" @bind="phone" required /></label>
+        <label class="field"><span>@T("auth.password")</span>
+            <input class="input" type="password" autocomplete="new-password" @bind="password" required minlength="8" />
+            <small class="muted">@T("auth.password_hint")</small>
+        </label>
+        <button class="btn primary block" type="submit" disabled="@Busy">@T("auth.register")</button>
+    </form>
+    <a class="btn ghost block" href="login">@T("auth.have_account")</a>
+</div>
+
+@code {
+    private string shopName = "";
+    private string? shopAddress;
+    private string fullName = "";
+    private string phone = "";
+    private string password = "";
+
+    private Task SubmitAsync() => RunAsync(async () =>
+    {
+        await Auth.RegisterAsync(new RegisterRequest(shopName.Trim(), string.IsNullOrWhiteSpace(shopAddress) ? null : shopAddress.Trim(), fullName.Trim(), phone.Trim(), password, Auth.Language));
+        Nav.NavigateTo("onboarding");
+    });
+}

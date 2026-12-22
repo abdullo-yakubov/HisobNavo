@@ -1,0 +1,12 @@
+@inject AuthState Auth
+@if (Total > Page * PageSize)
+{
+    <button type="button" class="btn ghost block" @onclick="() => OnMore.InvokeAsync()">@Auth.T("common.more") (@(Total - Page * PageSize))</button>
+}
+
+@code {
+    [Parameter] public int Page { get; set; }
+    [Parameter] public int PageSize { get; set; }
+    [Parameter] public int Total { get; set; }
+    [Parameter] public EventCallback OnMore { get; set; }
+}

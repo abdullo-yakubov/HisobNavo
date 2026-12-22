@@ -1,0 +1,16 @@
+{
+  "name": "hisobnavo-e2e",
+  "private": true,
+  "description": "Browser scenarios for HisobNavo against a running instance (Playwright, 360px viewport).",
+  "scripts": {
+    "smoke": "node smoke.js",
+    "flow": "node flow.js",
+    "test": "node smoke.js && node flow.js"
+  },
+  "devDependencies": {
+    "playwright": "1.60.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

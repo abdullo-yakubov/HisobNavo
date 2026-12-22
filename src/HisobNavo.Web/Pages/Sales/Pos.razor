@@ -1,0 +1,413 @@
+@page "/pos"
+@inherits AppPage
+@using System.Globalization
+
+<PageTitle>@T("pos.title")</PageTitle>
+<PageHeader Title="@T("pos.title")" Back="sales">
+    <a class="icon-btn" href="shifts" aria-label="@T("shift.title")">⏱</a>
+</PageHeader>
+<div class="content stack" style="padding-bottom:7rem">
+    <ErrorBanner Message="@Error" />
+    @if (Error == UiTexts.Error(Auth.Language, "shift_required"))
+    {
+        <a class="btn secondary block" href="shifts">@T("shift.open")</a>
+    }
+
+    <form class="row" @onsubmit="ScanAsync">
+        <input class="input grow search" placeholder="@T("pos.scan")" @bind="query" @bind:event="oninput" @bind:after="SearchAsync" aria-label="@T("pos.scan")" autocomplete="off" />
+    </form>
+    @if (found.Count > 0)
+    {
+        <div class="list card">
+            @foreach (var p in found)
+            {
+                <button type="button" class="list-item" style="width:100%;text-align:left;background:none;border:0" @onclick="() => Add(p)">
+                    <span class="grow ellipsis">@p.Name <small class="muted">@p.Sku</small></span>
+                    <span class="right"><span class="num">@Money(p.SalePrice)</span><small class="muted" style="display:block">@Fmt.Qty(p.OnHand) @p.Unit</small></span>
+                </button>
+            }
+        </div>
+    }
+
+    @if (cart.Count == 0)
+    {
+        <EmptyState Icon="🛒" Text="@T("pos.cart_empty")" />
+    }
+    else
+    {
+        <div class="list card">
+            @foreach (var line in cart)
+            {
+                <div class="list-item" style="flex-wrap:wrap;padding-inline:0">
+                    <span class="grow ellipsis" style="min-width:60%">@line.Product.Name</span>
+                    <button type="button" class="icon-btn" aria-label="remove" @onclick="() => cart.Remove(line)">✕</button>
+                    <div class="row" style="width:100%;gap:.25rem">
+                        <button type="button" class="icon-btn" @onclick="() => Step(line, -1)" aria-label="minus">−</button>
+                        <input class="input" style="width:4rem;text-align:center" inputmode="decimal" value="@Fmt.Qty(line.Quantity)" @onchange="e => SetQty(line, e)" aria-label="@T("common.qty")" />
+                        <button type="button" class="icon-btn" @onclick="() => Step(line, 1)" aria-label="plus">+</button>
+                        <span class="grow"></span>
+                        <span class="num">@Money(LineTotal(line))</span>
+                    </div>
+                    <small class="muted" style="width:100%">× @Money(line.UnitPrice)</small>
+                    @if (Can("SalesDiscount"))
+                    {
+                        <div class="row" style="width:100%">
+                            <AmountInput Label="@T("common.price")" @bind-Value="line.PriceInput" AllowZero="true" />
+                            <AmountInput Label="@T("pos.discount")" @bind-Value="line.DiscountInput" AllowZero="true" />
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        <section class="card stack">
+            <label class="field"><span>@T("common.customer")</span>
+                @if (customer is not null)
+                {
+                    <div class="row">
+                        <span class="grow">@customer.Name · <MoneyText Value="customer.Balance" Balance="true" /></span>
+                        <button type="button" class="icon-btn" @onclick="() => customer = null" aria-label="clear">✕</button>
+                    </div>
+                }
+                else
+                {
+                    <input class="input" placeholder="@T("common.search")" @bind="customerQuery" @bind:event="oninput" @bind:after="SearchCustomersAsync" autocomplete="off" />
+                }
+            </label>
+            @foreach (var c in customers)
+            {
+                <button type="button" class="list-item" style="width:100%;text-align:left;background:none;border:0" @onclick="() => PickCustomer(c)">
+                    <span class="grow">@c.Name <small class="muted">@c.Phone</small></span>
+                    <MoneyText Value="c.Balance" Balance="true" />
+                </button>
+            }
+
+            @if (Can("SalesDiscount"))
+            {
+                <AmountInput Label="@T("pos.discount")" @bind-Value="receiptDiscount" AllowZero="true" />
+                @if (HasDiscount)
+                {
+                    <label class="field"><span>@T("pos.discount_reason") *</span><input class="input" @bind="discountReason" maxlength="300" /></label>
+                }
+            }
+
+            <div class="row"><span class="grow muted">@T("pos.subtotal")</span><span class="num">@Money(Subtotal)</span></div>
+            @if (Subtotal != Total)
+            {
+                <div class="row"><span class="grow muted">@T("pos.discount")</span><span class="num">−@Money(Subtotal - Total)</span></div>
+            }
+            <div class="row"><strong class="grow">@T("pos.to_pay")</strong><strong class="num" style="font-size:1.3rem">@Money(Total)</strong></div>
+        </section>
+
+        <section class="card stack">
+            <h2>@T("pos.payments")</h2>
+            @foreach (var pay in payments)
+            {
+                <div class="row">
+                    <select class="input grow" value="@pay.Key" @onchange="e => pay.Key = e.Value?.ToString() ?? CreditKey" aria-label="@T("debts.payment_method")">
+                        @foreach (var pm in methods.Where(m => m.IsActive))
+                        {
+                            <option value="@pm.Id">@pm.Name</option>
+                        }
+                        <option value="@CreditKey">@T("pos.on_credit")</option>
+                    </select>
+                    <div style="width:9rem"><AmountInput Label="" @bind-Value="pay.Amount" @bind-Value:after="MarkPaymentsTouched" /></div>
+                    @if (payments.Count > 1)
+                    {
+                        <button type="button" class="icon-btn" @onclick="() => payments.Remove(pay)" aria-label="remove">✕</button>
+                    }
+                </div>
+            }
+            <button type="button" class="btn ghost" @onclick="AddPayment">+ @T("pos.add_payment")</button>
+            @if (Remaining != 0)
+            {
+                <div class="row @(Remaining > 0 ? "debt" : "warn")"><span class="grow">@T("pos.remaining")</span><span class="num">@Money(Remaining)</span></div>
+            }
+            <label class="field"><span>@T("common.comment")</span><input class="input" @bind="comment" maxlength="500" /></label>
+        </section>
+    }
+</div>
+
+@if (cart.Count > 0)
+{
+    <div class="sticky-actions" style="position:fixed;left:0;right:0;bottom:calc(var(--nav-h) + env(safe-area-inset-bottom));padding:.75rem 1rem;background:var(--bg, #fff)">
+        <button type="button" class="btn primary block" disabled="@(Busy || !CanComplete)" @onclick="() => CompleteAsync(false, false)">
+            @T("pos.complete") · @Money(Total)
+        </button>
+    </div>
+}
+
+<ConfirmDialog Visible="pendingConfirm is not null" Title="@T("common.confirm")" Message="@pendingText" OnConfirm="ConfirmAsync" OnCancel="() => pendingConfirm = null" />
+
+@code {
+    private const string CreditKey = "credit";
+
+    private sealed class CartLine(ProductDto product)
+    {
+        public ProductDto Product { get; } = product;
+        public decimal Quantity { get; set; } = 1;
+        public decimal? PriceInput { get; set; } = product.SalePrice;
+        public decimal? DiscountInput { get; set; }
+        public decimal UnitPrice => PriceInput ?? Product.SalePrice;
+        public decimal Discount => DiscountInput ?? 0m;
+    }
+
+    private sealed class PaymentRow
+    {
+        public string Key { get; set; } = CreditKey;
+        public decimal? Amount { get; set; }
+    }
+
+    private readonly List<CartLine> cart = [];
+    private readonly List<PaymentRow> payments = [];
+    private List<ProductDto> found = [];
+    private List<CustomerListItem> customers = [];
+    private List<PaymentMethodDto> methods = [];
+    private CustomerListItem? customer;
+    private string query = "";
+    private string customerQuery = "";
+    private decimal? receiptDiscount;
+    private string? discountReason;
+    private string? comment;
+    private Guid saleKey = Guid.NewGuid();
+    private bool confirmLimit;
+    private bool confirmStock;
+    private string? pendingConfirm;
+    private string? pendingText;
+    private bool paymentsTouched;
+
+    private static decimal LineTotal(CartLine l) => Math.Round(l.Quantity * l.UnitPrice, 2, MidpointRounding.AwayFromZero) - l.Discount;
+
+    private decimal Subtotal => cart.Sum(l => Math.Round(l.Quantity * l.UnitPrice, 2, MidpointRounding.AwayFromZero));
+
+    private decimal Total => cart.Sum(LineTotal) - (receiptDiscount ?? 0m);
+
+    private bool HasDiscount => (receiptDiscount ?? 0) != 0 || cart.Any(l => l.Discount != 0 || l.UnitPrice != l.Product.SalePrice);
+
+    private decimal Remaining => Total - payments.Sum(p => p.Amount ?? 0m);
+
+    private bool CanComplete => cart.Count > 0 && Total >= 0 && Remaining == 0
+        && (!HasDiscount || !string.IsNullOrWhiteSpace(discountReason))
+        && (customer is not null || payments.All(p => p.Key != CreditKey));
+
+    protected override Task OnInitializedAsync() => LoadAsync(async () =>
+    {
+        (var pms, _) = await Cache.LoadAsync("payment-methods", () => Api.GetAsync<List<PaymentMethodDto>>("shop/payment-methods"));
+        methods = pms ?? [];
+        payments.Add(new PaymentRow { Key = DefaultMethodKey() });
+    });
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        // Keep a single payment row in sync with the total until the cashier edits payments manually.
+        if (!paymentsTouched && payments.Count == 1 && payments[0].Amount != Total && cart.Count > 0)
+        {
+            payments[0].Amount = Total;
+            StateHasChanged();
+        }
+    }
+
+    private string DefaultMethodKey() =>
+        methods.Where(m => m.IsActive).OrderByDescending(m => m.IsCash).ThenBy(m => m.SortOrder).FirstOrDefault()?.Id.ToString() ?? CreditKey;
+
+    private void MarkPaymentsTouched() => paymentsTouched = true;
+
+    private void AddPayment()
+    {
+        paymentsTouched = true;
+        payments.Add(new PaymentRow { Key = DefaultMethodKey(), Amount = Remaining > 0 ? Remaining : null });
+    }
+
+    private async Task SearchAsync()
+    {
+        var term = query.Trim();
+        if (term.Length < 2)
+        {
+            found = [];
+            return;
+        }
+
+        try
+        {
+            var result = await Api.GetAsync<PagedResult<ProductDto>>($"catalog/products?search={Q(term)}&active=true&pageSize=10");
+            if (term == query.Trim())
+            {
+                found = result.Items.ToList();
+            }
+        }
+        catch (ApiException ex)
+        {
+            Error = ErrorText(ex);
+        }
+    }
+
+    /// <summary>Enter in the search box = barcode scanner input: exact barcode lookup, then add to cart.</summary>
+    private async Task ScanAsync()
+    {
+        var code = query.Trim();
+        if (code.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var product = await Api.GetAsync<ProductDto>($"catalog/products/by-barcode/{Q(code)}");
+            Add(product);
+        }
+        catch (ApiException ex) when (ex.Status == 404)
+        {
+            if (found.Count == 1)
+            {
+                Add(found[0]);
+            }
+            else
+            {
+                Toast.Error(T("pos.not_found"));
+            }
+        }
+        catch (ApiException ex)
+        {
+            Error = ErrorText(ex);
+        }
+    }
+
+    private void Add(ProductDto product)
+    {
+        var existing = cart.FirstOrDefault(l => l.Product.Id == product.Id);
+        if (existing is not null)
+        {
+            existing.Quantity += 1;
+        }
+        else
+        {
+            cart.Add(new CartLine(product));
+        }
+
+        query = "";
+        found = [];
+    }
+
+    private static void Step(CartLine line, int delta)
+    {
+        var next = line.Quantity + delta;
+        if (next > 0)
+        {
+            line.Quantity = next;
+        }
+    }
+
+    private static void SetQty(CartLine line, ChangeEventArgs e)
+    {
+        if (Fmt.ParseDecimal(e.Value?.ToString()) is { } q && q > 0)
+        {
+            line.Quantity = Math.Round(q, 3, MidpointRounding.AwayFromZero);
+        }
+    }
+
+    private async Task SearchCustomersAsync()
+    {
+        var term = customerQuery.Trim();
+        if (term.Length < 2)
+        {
+            customers = [];
+            return;
+        }
+
+        try
+        {
+            var result = await Api.GetAsync<PagedResult<CustomerListItem>>($"customers?search={Q(term)}&pageSize=8");
+            customers = result.Items.ToList();
+        }
+        catch (ApiException ex)
+        {
+            Error = ErrorText(ex);
+        }
+    }
+
+    private void PickCustomer(CustomerListItem c)
+    {
+        customer = c;
+        customers = [];
+        customerQuery = "";
+    }
+
+    private CreateSaleRequest BuildRequest() => new(
+        null,
+        null,
+        customer?.Id,
+        cart.Select(l => new SaleLineRequest(l.Product.Id, l.Quantity, l.UnitPrice != l.Product.SalePrice ? l.UnitPrice : null, l.Discount)).ToList(),
+        receiptDiscount ?? 0m,
+        HasDiscount ? discountReason?.Trim() : null,
+        payments.Where(p => (p.Amount ?? 0) > 0)
+            .Select(p => p.Key == CreditKey ? new SalePaymentRequest(null, true, p.Amount!.Value) : new SalePaymentRequest(Guid.Parse(p.Key), false, p.Amount!.Value))
+            .ToList(),
+        string.IsNullOrWhiteSpace(comment) ? null : comment.Trim(),
+        confirmLimit,
+        confirmStock);
+
+    private async Task CompleteAsync(bool addLimit, bool addStock)
+    {
+        if (Busy)
+        {
+            return;
+        }
+
+        confirmLimit |= addLimit;
+        confirmStock |= addStock;
+        var request = BuildRequest();
+        Busy = true;
+        Error = null;
+        try
+        {
+            var sale = await Api.PostAsync<SaleDto>("sales", request, saleKey);
+            Toast.Ok(T("pos.sale_done"));
+            Nav.NavigateTo($"sales/{sale.Id}");
+        }
+        catch (ApiException ex) when (ex.NeedsConfirmation)
+        {
+            pendingConfirm = ex.Code;
+            pendingText = UiTexts.Error(Auth.Language, ex.Code);
+        }
+        catch (ApiException ex) when (ex.Code == "insufficient_stock" && Can("StockNegativeOverride"))
+        {
+            pendingConfirm = ex.Code;
+            var available = decimal.TryParse(ex.Detail("available"), NumberStyles.Number, CultureInfo.InvariantCulture, out var a) ? Fmt.Qty(a) : "?";
+            pendingText = $"{T("products.on_hand")}: {available}. {T("pos.confirm_negative")}";
+        }
+        catch (ApiException ex) when (ex.IsNetwork && HasFeature("Offline"))
+        {
+            await Queue.EnqueueAsync(SyncCommandTypes.CreateSale, request, $"{T("pos.title")} · {cart.Count}", Total, saleKey);
+            Toast.Show(T("debts.operation_queued"));
+            Reset();
+        }
+        catch (ApiException ex)
+        {
+            Error = ErrorText(ex);
+        }
+        finally
+        {
+            Busy = false;
+        }
+    }
+
+    private Task ConfirmAsync()
+    {
+        var code = pendingConfirm;
+        pendingConfirm = null;
+        return CompleteAsync(code == "limit_exceeded_needs_confirm", code == "insufficient_stock");
+    }
+
+    private void Reset()
+    {
+        cart.Clear();
+        payments.Clear();
+        payments.Add(new PaymentRow { Key = DefaultMethodKey() });
+        customer = null;
+        receiptDiscount = null;
+        discountReason = null;
+        comment = null;
+        confirmLimit = confirmStock = paymentsTouched = false;
+        saleKey = Guid.NewGuid();
+    }
+}

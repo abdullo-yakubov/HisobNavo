@@ -1,0 +1,11 @@
+<div class="empty">
+    <div class="ico" aria-hidden="true">@Icon</div>
+    <p>@Text</p>
+    @ChildContent
+</div>
+
+@code {
+    [Parameter] public string Text { get; set; } = "";
+    [Parameter] public string Icon { get; set; } = "📒";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

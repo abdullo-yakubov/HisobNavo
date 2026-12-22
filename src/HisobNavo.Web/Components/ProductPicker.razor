@@ -1,0 +1,85 @@
+@inject ApiClient Api
+@inject AuthState Auth
+@implements IDisposable
+
+<div class="stack" style="gap:.25rem">
+    <input class="input search" type="search" placeholder="@(Placeholder ?? Auth.T("products.search"))" value="@query"
+           @oninput="OnInput" @onkeydown="OnKey" aria-label="@Auth.T("products.search")" />
+    @if (results.Count > 0)
+    {
+        <div class="list card" style="padding:0">
+            @foreach (var p in results)
+            {
+                <button type="button" class="list-item" style="width:100%;text-align:left" @onclick="() => PickAsync(p)">
+                    <span class="grow ellipsis">@p.Name <small class="muted">@p.Sku</small></span>
+                    <small class="muted">@Fmt.Qty(p.OnHand) @Auth.T("unit." + p.Unit)</small>
+                </button>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public EventCallback<ProductDto> OnPick { get; set; }
+    [Parameter] public string? Placeholder { get; set; }
+
+    private string query = "";
+    private List<ProductDto> results = [];
+    private CancellationTokenSource? debounce;
+
+    private async Task OnInput(ChangeEventArgs e)
+    {
+        query = e.Value?.ToString() ?? "";
+        debounce?.Cancel();
+        if (query.Trim().Length < 2)
+        {
+            results = [];
+            return;
+        }
+
+        debounce = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(300, debounce.Token);
+            var page = await Api.GetAsync<PagedResult<ProductDto>>($"catalog/products?active=true&pageSize=10&search={Uri.EscapeDataString(query.Trim())}", debounce.Token);
+            results = page.Items.ToList();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (ApiException)
+        {
+            results = [];
+        }
+    }
+
+    private async Task OnKey(KeyboardEventArgs e)
+    {
+        if (e.Key != "Enter" || string.IsNullOrWhiteSpace(query))
+        {
+            return;
+        }
+
+        try
+        {
+            var product = await Api.GetAsync<ProductDto>($"catalog/products/by-barcode/{Uri.EscapeDataString(query.Trim())}");
+            await PickAsync(product);
+        }
+        catch (ApiException)
+        {
+            if (results.Count == 1)
+            {
+                await PickAsync(results[0]);
+            }
+        }
+    }
+
+    private async Task PickAsync(ProductDto product)
+    {
+        query = "";
+        results = [];
+        await OnPick.InvokeAsync(product);
+    }
+
+    public void Dispose() => debounce?.Cancel();
+}

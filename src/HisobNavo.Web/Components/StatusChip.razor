@@ -1,0 +1,15 @@
+@inject AuthState Auth
+<span class="chip @Css">@Auth.T(Prefix + Value)</span>
+
+@code {
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public string Prefix { get; set; } = "";
+
+    private string Css => Value switch
+    {
+        "Completed" or "Received" or "Synced" or "Closed" or "Paid" or "Sent" => "ok",
+        "PartiallyReturned" or "PartiallyReceived" or "Pending" or "Syncing" or "Draft" or "Open" => "warn",
+        "Returned" or "Cancelled" or "Failed" or "Conflict" or "Dead" => "bad",
+        _ => "info",
+    };
+}

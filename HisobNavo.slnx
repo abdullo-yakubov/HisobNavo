@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/HisobNavo.Api/HisobNavo.Api.csproj" />
+    <Project Path="src/HisobNavo.Application/HisobNavo.Application.csproj" />
+    <Project Path="src/HisobNavo.Contracts/HisobNavo.Contracts.csproj" />
+    <Project Path="src/HisobNavo.Domain/HisobNavo.Domain.csproj" />
+    <Project Path="src/HisobNavo.Infrastructure/HisobNavo.Infrastructure.csproj" />
+    <Project Path="src/HisobNavo.Web/HisobNavo.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/HisobNavo.Api.IntegrationTests/HisobNavo.Api.IntegrationTests.csproj" />
+    <Project Path="tests/HisobNavo.Architecture.Tests/HisobNavo.Architecture.Tests.csproj" />
+    <Project Path="tests/HisobNavo.Domain.Tests/HisobNavo.Domain.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,14 @@
+@implements IDisposable
+@inject ToastService Toasts
+<div class="toast-host" aria-live="polite">
+    @foreach (var t in Toasts.Items)
+    {
+        <div class="toast @t.Kind">@t.Text</div>
+    }
+</div>
+
+@code {
+    protected override void OnInitialized() => Toasts.Changed += Refresh;
+    private void Refresh() => InvokeAsync(StateHasChanged);
+    public void Dispose() => Toasts.Changed -= Refresh;
+}

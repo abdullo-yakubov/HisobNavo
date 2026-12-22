@@ -1,0 +1,176 @@
+@page "/suppliers/{Id:guid}"
+@inherits AppPage
+
+<PageTitle>@supplier?.Name</PageTitle>
+<PageHeader Title="@(supplier?.Name ?? T("sup.title"))" Back="suppliers">
+    @if (Can("SuppliersManage") && supplier is not null) { <button type="button" class="icon-btn" aria-label="@T("common.edit")" @onclick="() => editOpen = true">✎</button> }
+</PageHeader>
+<div class="content stack">
+    <ErrorBanner Message="@Error" />
+    @if (!Loaded)
+    {
+        <Loading Rows="5" />
+    }
+    else if (supplier is not null)
+    {
+        <div class="hero">
+            <small>@(supplier.Balance >= 0 ? T("sup.we_owe") : T("sup.prepaid"))</small>
+            <strong class="num">@Money(Math.Abs(supplier.Balance))</strong>
+            <small>@supplier.Phone @(supplier.PaymentTermDays is { } d ? $"· {T("sup.term")}: {d}" : "")</small>
+        </div>
+        @if (supplier.IsArchived) { <div class="alert warn">@T("common.archived")</div> }
+        <div class="btn-row">
+            @if (Can("SupplierPayments") && !supplier.IsArchived)
+            {
+                <button type="button" class="btn primary grow" @onclick="OpenPay">💸 @T("sup.pay")</button>
+            }
+            @if (Can("StockManage") && HasFeature("Inventory"))
+            {
+                <a class="btn secondary grow" href="inventory?tab=receipt">📥 @T("inv.tab.receipt")</a>
+            }
+        </div>
+        @if (Can("PurchasesManage"))
+        {
+            <a class="btn ghost block" href="purchase-orders/new?supplier=@supplier.Id">📋 @T("po.new")</a>
+        }
+        @if (!string.IsNullOrEmpty(supplier.Note)) { <p class="muted small">@supplier.Note</p> }
+
+        <h2>@T("common.history")</h2>
+        @if (history.Count == 0)
+        {
+            <EmptyState Text="@T("common.empty")" />
+        }
+        <div class="list">
+            @foreach (var op in history)
+            {
+                <div class="list-item">
+                    <span class="grow" style="min-width:0">
+                        <span style="display:block">@T("op." + op.Type) @if (op.ReversedById is not null) { <span class="chip bad">@T("op.reversed")</span> }</span>
+                        <small class="muted">@Fmt.DateTime(op.CreatedAt) · @op.CreatedByName @op.Comment</small>
+                    </span>
+                    <span class="num @(op.SupplierDebtDelta > 0 ? "debt" : "advance")">@(op.SupplierDebtDelta > 0 ? "+" : "−")@Fmt.Amount(Math.Abs(op.SupplierDebtDelta))</span>
+                </div>
+            }
+        </div>
+        <Pager Page="page" PageSize="50" Total="total" OnMore="MoreAsync" />
+
+        @if (Can("SuppliersManage") && !supplier.IsArchived)
+        {
+            <button type="button" class="btn ghost block" @onclick="() => archiveOpen = true">@T("common.archive")</button>
+        }
+    }
+</div>
+
+<Modal Visible="editOpen" Title="@T("common.edit")" OnClose="() => editOpen = false">
+    <SupplierForm Supplier="supplier" OnSaved="OnSaved" />
+</Modal>
+
+<Modal Visible="payOpen" Title="@T("sup.pay")" OnClose="() => payOpen = false">
+    <form class="stack" @onsubmit="PayAsync">
+        <ErrorBanner Message="@payError" />
+        <AmountInput Label="@T("common.amount")" @bind-Value="payAmount" Hint="@(supplier?.Balance > 0 ? $"{T("sup.we_owe")}: {Fmt.Amount(supplier.Balance)}" : null)" />
+        <label class="field"><span>@T("common.account")</span>
+            <select class="input" @bind="accountId">
+                @foreach (var a in accounts.Where(a => a.IsActive)) { <option value="@a.Id">@a.Name (@Fmt.Amount(a.Balance))</option> }
+            </select>
+        </label>
+        <label class="field"><span>@T("common.comment")</span><input class="input" @bind="payComment" maxlength="500" /></label>
+        <button type="submit" class="btn primary block" disabled="@(Busy || payAmount is null || accountId is null)">@T("sup.pay")</button>
+    </form>
+</Modal>
+
+<ConfirmDialog Visible="archiveOpen" Title="@T("common.archive")" Message="@T("common.confirm")" Danger="true" OnConfirm="ArchiveAsync" OnCancel="() => archiveOpen = false" />
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private SupplierDto? supplier;
+    private readonly List<OperationDto> history = [];
+    private List<MoneyAccountDto> accounts = [];
+    private bool editOpen, payOpen, archiveOpen;
+    private decimal? payAmount;
+    private Guid? accountId;
+    private string? payComment, payError;
+    private Guid payKey;
+    private int page = 1;
+    private int total;
+
+    protected override Task OnParametersSetAsync() => ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        page = 1;
+        history.Clear();
+        await LoadAsync(async () =>
+        {
+            supplier = await Api.GetAsync<SupplierDto>($"suppliers/{Id}");
+            await FetchHistoryAsync();
+        });
+    }
+
+    private async Task FetchHistoryAsync()
+    {
+        var result = await Api.GetAsync<PagedResult<OperationDto>>($"suppliers/{Id}/history?page={page}&pageSize=50");
+        history.AddRange(result.Items);
+        total = result.Total;
+    }
+
+    private async Task MoreAsync()
+    {
+        page++;
+        await LoadAsync(FetchHistoryAsync);
+    }
+
+    private async Task OpenPay()
+    {
+        if (accounts.Count == 0)
+        {
+            accounts = await Api.GetAsync<List<MoneyAccountDto>>("shop/accounts");
+            accountId = accounts.FirstOrDefault(a => a.Kind == "Cash" && a.IsActive)?.Id ?? accounts.FirstOrDefault()?.Id;
+        }
+
+        payAmount = supplier?.Balance > 0 ? supplier.Balance : null;
+        payComment = null;
+        payError = null;
+        payKey = Guid.NewGuid();
+        payOpen = true;
+    }
+
+    private async Task PayAsync()
+    {
+        Busy = true;
+        payError = null;
+        try
+        {
+            await Api.PostAsync<OperationDto>($"suppliers/{Id}/payments", new SupplierPaymentRequest(accountId!.Value, payAmount!.Value, string.IsNullOrWhiteSpace(payComment) ? null : payComment.Trim()), payKey);
+            payOpen = false;
+            Toast.Ok(T("common.saved"));
+            Busy = false;
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            payError = ErrorText(ex);
+        }
+        finally
+        {
+            Busy = false;
+        }
+    }
+
+    private async Task OnSaved(SupplierDto saved)
+    {
+        editOpen = false;
+        supplier = saved;
+        await Task.CompletedTask;
+    }
+
+    private async Task ArchiveAsync()
+    {
+        archiveOpen = false;
+        if (await RunAsync(() => Api.PostAsync($"suppliers/{Id}/archive"), "common.saved"))
+        {
+            Nav.NavigateTo("suppliers");
+        }
+    }
+}

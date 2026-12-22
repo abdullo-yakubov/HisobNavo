@@ -1,0 +1,20 @@
+@inject AuthState Auth
+<Modal Visible="Visible" Title="@Title" OnClose="OnCancel">
+    <p>@Message</p>
+    @ChildContent
+    <div class="btn-row">
+        <button type="button" class="btn secondary" @onclick="OnCancel">@Auth.T("common.cancel")</button>
+        <button type="button" class="btn @(Danger ? "danger" : "primary")" @onclick="OnConfirm">@(ConfirmText ?? Auth.T("common.confirm"))</button>
+    </div>
+</Modal>
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string? Message { get; set; }
+    [Parameter] public string? ConfirmText { get; set; }
+    [Parameter] public bool Danger { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public EventCallback OnConfirm { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+}

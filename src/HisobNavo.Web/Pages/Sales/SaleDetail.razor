@@ -1,0 +1,192 @@
+@page "/sales/{Id:guid}"
+@inherits AppPage
+
+<PageTitle>№ @sale?.Number</PageTitle>
+<PageHeader Title="@($"{T("sales.receipt")} № {sale?.Number}")" Back="sales">
+    <button type="button" class="icon-btn" aria-label="@T("common.print")" @onclick="PrintAsync">🖨</button>
+</PageHeader>
+<div class="content stack">
+    <ErrorBanner Message="@Error" />
+    @if (!Loaded)
+    {
+        <Loading Rows="6" />
+    }
+    else if (receipt is not null && sale is not null)
+    {
+        <div class="receipt card">
+            <div style="text-align:center">
+                <strong>@receipt.ShopName</strong>
+                @if (receipt.ShopAddress is not null) { <div class="small">@receipt.ShopAddress</div> }
+                <div class="small">№ @receipt.Number · @Fmt.DateTime(receipt.CreatedAt)</div>
+                @if (receipt.Seller is not null) { <div class="small">@T("sales.seller"): @receipt.Seller</div> }
+                @if (receipt.Customer is not null) { <div class="small">@T("common.customer"): @receipt.Customer</div> }
+            </div>
+            <hr />
+            @foreach (var l in receipt.Lines)
+            {
+                <div class="row small">
+                    <span class="grow">@l.ProductName<br /><span class="muted">@Fmt.Qty(l.Quantity) × @Fmt.Amount(l.UnitPrice)@(l.Discount > 0 ? $" − {Fmt.Amount(l.Discount)}" : "")</span></span>
+                    <span class="num">@Fmt.Amount(l.Total)</span>
+                </div>
+                @if (l.ReturnedQuantity > 0)
+                {
+                    <div class="small debt">@T("sales.returned"): @Fmt.Qty(l.ReturnedQuantity)</div>
+                }
+            }
+            <hr />
+            <div class="row small"><span class="grow">@T("pos.subtotal")</span><span class="num">@Fmt.Amount(receipt.Subtotal)</span></div>
+            @if (receipt.Discount > 0)
+            {
+                <div class="row small"><span class="grow">@T("pos.discount")</span><span class="num">−@Fmt.Amount(receipt.Discount)</span></div>
+            }
+            <div class="row"><strong class="grow">@T("common.total")</strong><strong class="num">@Money(receipt.Total)</strong></div>
+            @foreach (var p in receipt.Payments)
+            {
+                <div class="row small"><span class="grow">@(p.IsCredit ? T("pos.on_credit") : p.PaymentMethodName)</span><span class="num">@Fmt.Amount(p.Amount)</span></div>
+            }
+            @if (receipt.NonFiscal)
+            {
+                <div class="small" style="text-align:center;margin-top:.5rem"><strong>@T("sales.non_fiscal")</strong></div>
+            }
+        </div>
+
+        <div class="row"><span class="grow">@T("common.status")</span><StatusChip Value="@sale.Status" Prefix="sales.status." /></div>
+        @if (sale.GrossProfit is { } gp && Can("ReportsFull"))
+        {
+            <div class="row small muted"><span class="grow">@T("rep.gross_profit")</span><span class="num">@Money(gp)</span></div>
+        }
+        @if (!string.IsNullOrEmpty(sale.DiscountReason))
+        {
+            <div class="small muted">@T("pos.discount_reason"): @sale.DiscountReason</div>
+        }
+
+        @if (returns.Count > 0)
+        {
+            <section class="card">
+                <h2>@T("sales.return")</h2>
+                @foreach (var r in returns)
+                {
+                    <div class="row small"><span class="grow">№ @r.Number · @Fmt.DateTime(r.CreatedAt) · @r.Reason</span><span class="num debt">−@Money(r.Total)</span></div>
+                }
+            </section>
+        }
+
+        @if (Can("SalesReturn") && sale.Status != "Returned" && Network.IsOnline)
+        {
+            <button type="button" class="btn danger block" @onclick="OpenReturn">↩ @T("sales.return")</button>
+        }
+    }
+</div>
+
+<Modal Visible="returnOpen" Title="@T("sales.return_title")" OnClose="() => returnOpen = false">
+    <form class="stack" @onsubmit="ReturnAsync">
+        <ErrorBanner Message="@returnError" />
+        @foreach (var row in returnRows)
+        {
+            var left = row.Line.Quantity - row.Line.ReturnedQuantity;
+            if (left <= 0) continue;
+            <div class="card stack">
+                <div class="row"><span class="grow">@row.Line.ProductName</span><small class="muted">≤ @Fmt.Qty(left)</small></div>
+                <div class="row">
+                    <input class="input" style="width:6rem" inputmode="decimal" value="@(row.Quantity is { } q ? Fmt.Qty(q) : "")" @onchange="e => row.Quantity = Fmt.ParseDecimal(e.Value?.ToString())" aria-label="@T("common.qty")" />
+                    <label class="check grow"><input type="checkbox" @bind="row.Restock" /> @T("sales.restock")</label>
+                </div>
+            </div>
+        }
+        @if (sale?.CustomerId is not null)
+        {
+            <label class="check"><input type="checkbox" @bind="toDebt" /> @T("sales.to_debt")</label>
+        }
+        @if (!toDebt)
+        {
+            <label class="field"><span>@T("sales.refund_method")</span>
+                <select class="input" @bind="refundMethodId">
+                    @foreach (var pm in methods.Where(m => m.IsActive))
+                    {
+                        <option value="@pm.Id">@pm.Name</option>
+                    }
+                </select>
+            </label>
+        }
+        <label class="field"><span>@T("common.reason") *</span><input class="input" @bind="reason" required maxlength="500" /></label>
+        <button type="submit" class="btn danger block" disabled="@(Busy || string.IsNullOrWhiteSpace(reason) || !returnRows.Any(r => r.Quantity > 0))">@T("sales.return")</button>
+    </form>
+</Modal>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private sealed class ReturnRow(SaleLineDto line)
+    {
+        public SaleLineDto Line { get; } = line;
+        public decimal? Quantity { get; set; }
+        public bool Restock { get; set; } = true;
+    }
+
+    private SaleDto? sale;
+    private ReceiptDto? receipt;
+    private List<SaleReturnDto> returns = [];
+    private List<PaymentMethodDto> methods = [];
+    private List<ReturnRow> returnRows = [];
+    private bool returnOpen;
+    private bool toDebt;
+    private Guid? refundMethodId;
+    private string? reason;
+    private string? returnError;
+    private Guid returnKey;
+
+    protected override Task OnParametersSetAsync() => ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        Loaded = false;
+        await LoadAsync(async () =>
+        {
+            sale = await Api.GetAsync<SaleDto>($"sales/{Id}");
+            receipt = await Api.GetAsync<ReceiptDto>($"sales/{Id}/receipt");
+            returns = await Api.GetAsync<List<SaleReturnDto>>($"sales/{Id}/returns");
+        });
+    }
+
+    private async Task OpenReturn()
+    {
+        if (methods.Count == 0)
+        {
+            (var pms, _) = await Cache.LoadAsync("payment-methods", () => Api.GetAsync<List<PaymentMethodDto>>("shop/payment-methods"));
+            methods = pms ?? [];
+        }
+
+        returnRows = sale!.Lines.Select(l => new ReturnRow(l)).ToList();
+        refundMethodId = methods.Where(m => m.IsActive).OrderByDescending(m => m.IsCash).FirstOrDefault()?.Id;
+        toDebt = false;
+        reason = null;
+        returnError = null;
+        returnKey = Guid.NewGuid();
+        returnOpen = true;
+    }
+
+    private async Task ReturnAsync()
+    {
+        var lines = returnRows.Where(r => r.Quantity > 0).Select(r => new ReturnLineRequest(r.Line.Id, r.Quantity!.Value, r.Restock)).ToList();
+        Busy = true;
+        returnError = null;
+        try
+        {
+            await Api.PostAsync<SaleReturnDto>($"sales/{Id}/returns", new CreateReturnRequest(lines, toDebt ? null : refundMethodId, toDebt, reason!.Trim()), returnKey);
+            returnOpen = false;
+            Toast.Ok(T("common.saved"));
+            Busy = false;
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            returnError = ErrorText(ex);
+        }
+        finally
+        {
+            Busy = false;
+        }
+    }
+
+    private async Task PrintAsync() => await Files.PrintAsync();
+}

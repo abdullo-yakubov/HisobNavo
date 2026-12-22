@@ -1,0 +1,465 @@
+@page "/inventory"
+@inherits AppPage
+
+<PageTitle>@T("inv.title")</PageTitle>
+<PageHeader Title="@T("inv.title")" Back="products" />
+<div class="content stack">
+    @if (!HasFeature("Inventory"))
+    {
+        <div class="alert warn">@T("bill.feature_locked") <a href="billing">@T("bill.title")</a></div>
+    }
+    else
+    {
+        <div class="tabs" role="tablist" style="overflow-x:auto">
+            @foreach (var t in VisibleTabs)
+            {
+                <button type="button" role="tab" class="@(tab == t ? "active" : "")" @onclick="() => SwitchAsync(t)">@T("inv.tab." + t)</button>
+            }
+        </div>
+        <ErrorBanner Message="@Error" />
+
+        @if (NeedsWarehouse && warehouses.Count > 1)
+        {
+            <label class="field"><span>@T("common.warehouse")</span>
+                <select class="input" @bind="warehouseId" @bind:after="OnWarehouseChanged">
+                    @foreach (var w in warehouses) { <option value="@w.Id">@w.Name</option> }
+                </select>
+            </label>
+        }
+
+        @switch (tab)
+        {
+            case "stock":
+                <input class="input search" type="search" placeholder="@T("products.search")" @bind="search" @bind:event="onchange" @bind:after="LoadTabAsync" />
+                <label class="check"><input type="checkbox" @bind="lowOnly" @bind:after="LoadTabAsync" /> @T("products.low_only")</label>
+                @if (!Loaded) { <Loading /> }
+                else if (stock.Count == 0) { <EmptyState Text="@T("common.empty")" /> }
+                else
+                {
+                    @if (Can("ReportsFull"))
+                    {
+                        <div class="row small muted"><span class="grow">@T("inv.stock_value")</span><span class="num">@Money(stock.Sum(s => s.StockValue ?? 0m))</span></div>
+                    }
+                    <div class="list">
+                        @foreach (var s in stock)
+                        {
+                            <a class="list-item" href="products/@s.ProductId">
+                                <span class="grow ellipsis">@s.ProductName <small class="muted">@s.Sku</small></span>
+                                <span class="num @(s.IsLow ? "debt" : "")">@Fmt.Qty(s.Quantity) @T("unit." + s.Unit)</span>
+                            </a>
+                        }
+                    </div>
+                }
+                break;
+
+            case "receipt":
+                <form class="stack" @onsubmit="SubmitReceiptAsync">
+                    @if (poId is not null) { <div class="alert">@T("po.receiving") № @poNumber</div> }
+                    <label class="field"><span>@T("sup.title")</span>
+                        <select class="input" @bind="supplierId">
+                            <option value="">—</option>
+                            @foreach (var s in suppliers) { <option value="@s.Id">@s.Name</option> }
+                        </select>
+                    </label>
+                    <label class="field"><span>@T("inv.invoice_no")</span><input class="input" @bind="invoiceNo" maxlength="64" /></label>
+                    <ProductPicker OnPick="AddLine" />
+                    @foreach (var l in lines)
+                    {
+                        <div class="card stack">
+                            <div class="row"><strong class="grow ellipsis">@l.Product.Name</strong><button type="button" class="icon-btn" aria-label="@T("common.delete")" @onclick="() => lines.Remove(l)">✕</button></div>
+                            <div class="row">
+                                <label class="field grow"><span>@T("common.qty")</span><input class="input" inputmode="decimal" value="@QtyText(l.Quantity)" @onchange="e => l.Quantity = Fmt.ParseDecimal(e.Value?.ToString())" /></label>
+                                <label class="field grow"><span>@T("inv.unit_cost")</span><input class="input" inputmode="decimal" value="@QtyText(l.UnitCost)" @onchange="e => l.UnitCost = Fmt.ParseDecimal(e.Value?.ToString())" /></label>
+                            </div>
+                            @if (l.Product.TrackExpiry)
+                            {
+                                <div class="row">
+                                    <label class="field grow"><span>@T("inv.expiry") *</span><input class="input" type="date" @bind="l.Expiry" /></label>
+                                    <label class="field grow"><span>@T("inv.lot")</span><input class="input" @bind="l.Lot" maxlength="64" /></label>
+                                </div>
+                            }
+                            <label class="field"><span>@T("inv.new_sale_price") (@Fmt.Amount(l.Product.SalePrice))</span><input class="input" inputmode="decimal" value="@QtyText(l.NewSalePrice)" @onchange="e => l.NewSalePrice = Fmt.ParseDecimal(e.Value?.ToString())" /></label>
+                            <div class="row small muted"><span class="grow">@T("common.total")</span><span class="num">@Fmt.Amount(LineTotal(l))</span></div>
+                        </div>
+                    }
+                    @if (lines.Count > 0)
+                    {
+                        <div class="row"><strong class="grow">@T("common.total")</strong><strong class="num">@Money(lines.Sum(LineTotal))</strong></div>
+                        @if (supplierId is not null)
+                        {
+                            <AmountInput Label="@T("inv.paid_now")" @bind-Value="paidAmount" AllowZero="true" Hint="@T("inv.paid_hint")" />
+                        }
+                        @if (paidAmount > 0 || supplierId is null)
+                        {
+                            <label class="field"><span>@T("common.account")</span>
+                                <select class="input" @bind="accountId">
+                                    @foreach (var a in accounts.Where(a => a.IsActive)) { <option value="@a.Id">@a.Name (@Fmt.Amount(a.Balance))</option> }
+                                </select>
+                            </label>
+                        }
+                        <label class="field"><span>@T("common.comment")</span><input class="input" @bind="note" maxlength="500" /></label>
+                        <button type="submit" class="btn primary block" disabled="@(Busy || !ReceiptValid)">@T("inv.post_receipt")</button>
+                    }
+                </form>
+                break;
+
+            case "document":
+                <form class="stack" @onsubmit="SubmitDocumentAsync">
+                    <label class="field"><span>@T("inv.doc_kind")</span>
+                        <select class="input" @bind="docKind">
+                            @foreach (var k in DocKinds) { <option value="@k">@T("inv.kind." + k)</option> }
+                        </select>
+                    </label>
+                    @if (docKind == "InventoryCount") { <div class="alert">@T("inv.count_hint")</div> }
+                    @if (docKind == "SupplierReturn")
+                    {
+                        <label class="field"><span>@T("sup.title") *</span>
+                            <select class="input" @bind="supplierId">
+                                <option value="">—</option>
+                                @foreach (var s in suppliers) { <option value="@s.Id">@s.Name</option> }
+                            </select>
+                        </label>
+                    }
+                    <ProductPicker OnPick="AddLine" />
+                    @foreach (var l in lines)
+                    {
+                        <div class="row card">
+                            <span class="grow ellipsis">@l.Product.Name<br /><small class="muted">@T("products.on_hand"): @Fmt.Qty(l.Product.OnHand)</small></span>
+                            <input class="input" style="width:6rem" inputmode="decimal" aria-label="@T("common.qty")" value="@QtyText(l.Quantity)" @onchange="e => l.Quantity = Fmt.ParseDecimal(e.Value?.ToString())" />
+                            <button type="button" class="icon-btn" aria-label="@T("common.delete")" @onclick="() => lines.Remove(l)">✕</button>
+                        </div>
+                    }
+                    <label class="field"><span>@T("common.reason") @(docKind is "WriteOff" or "SupplierReturn" ? "*" : "")</span><input class="input" @bind="note" maxlength="500" /></label>
+                    <button type="submit" class="btn primary block" disabled="@(Busy || !DocumentValid)">@T("common.save")</button>
+                </form>
+                break;
+
+            case "transfer":
+                <form class="stack" @onsubmit="SubmitTransferAsync">
+                    <label class="field"><span>@T("inv.to_warehouse")</span>
+                        <select class="input" @bind="toWarehouseId">
+                            <option value="">—</option>
+                            @foreach (var w in warehouses.Where(w => w.Id != warehouseId)) { <option value="@w.Id">@w.Name</option> }
+                        </select>
+                    </label>
+                    <ProductPicker OnPick="AddLine" />
+                    @foreach (var l in lines)
+                    {
+                        <div class="row card">
+                            <span class="grow ellipsis">@l.Product.Name</span>
+                            <input class="input" style="width:6rem" inputmode="decimal" aria-label="@T("common.qty")" value="@QtyText(l.Quantity)" @onchange="e => l.Quantity = Fmt.ParseDecimal(e.Value?.ToString())" />
+                            <button type="button" class="icon-btn" aria-label="@T("common.delete")" @onclick="() => lines.Remove(l)">✕</button>
+                        </div>
+                    }
+                    <label class="field"><span>@T("common.comment")</span><input class="input" @bind="note" maxlength="500" /></label>
+                    <button type="submit" class="btn primary block" disabled="@(Busy || toWarehouseId is null || lines.Count == 0 || lines.Any(l => !(l.Quantity > 0)))">@T("inv.send")</button>
+                </form>
+                <h2>@T("inv.transfers")</h2>
+                @foreach (var t in transfers)
+                {
+                    <div class="list-item">
+                        <span class="grow">№ @t.Number · @WarehouseName(t.FromWarehouseId) → @WarehouseName(t.ToWarehouseId)<br /><small class="muted">@Fmt.DateTime(t.SentAt) · @t.LineCount @T("inv.lines")</small></span>
+                        @if (t.Status == "Sent")
+                        {
+                            <button type="button" class="btn secondary" disabled="@Busy" @onclick="() => ReceiveTransferAsync(t.Id)">@T("inv.receive")</button>
+                        }
+                        else
+                        {
+                            <StatusChip Value="@t.Status" Prefix="inv.ts." />
+                        }
+                    </div>
+                }
+                break;
+
+            case "journal":
+                @if (!Loaded) { <Loading /> }
+                else
+                {
+                    <h2>@T("inv.receipts")</h2>
+                    @if (receipts.Count == 0) { <p class="muted">@T("common.empty")</p> }
+                    @foreach (var r in receipts)
+                    {
+                        <div class="list-item">
+                            <span class="grow">№ @r.Number · @(r.SupplierName ?? "—")<br /><small class="muted">@Fmt.DateTime(r.CreatedAt) · @r.LineCount @T("inv.lines")</small></span>
+                            <span class="right"><span class="num">@Money(r.Total)</span>@if (r.PaidAmount < r.Total && r.SupplierId is not null) { <small class="debt" style="display:block">@T("sup.we_owe"): @Fmt.Amount(r.Total - r.PaidAmount)</small> }</span>
+                        </div>
+                    }
+                    <h2>@T("inv.documents")</h2>
+                    @if (documents.Count == 0) { <p class="muted">@T("common.empty")</p> }
+                    @foreach (var d in documents)
+                    {
+                        <details class="card">
+                            <summary class="row"><span class="grow">№ @d.Number · @T("inv.kind." + d.Kind)<br /><small class="muted">@Fmt.DateTime(d.CreatedAt) · @d.Reason</small></span>@if (Can("ReportsFull")) { <span class="num">@Money(d.TotalCost)</span> }</summary>
+                            @foreach (var l in d.Lines)
+                            {
+                                <div class="row small"><span class="grow">@l.ProductName @(l.CountedQuantity is { } c ? $"({Fmt.Qty(l.SystemQuantity ?? 0)} → {Fmt.Qty(c)})" : "")</span><span class="num @(l.QuantityDelta < 0 ? "debt" : "advance")">@(l.QuantityDelta > 0 ? "+" : "")@Fmt.Qty(l.QuantityDelta)</span></div>
+                            }
+                        </details>
+                    }
+                }
+                break;
+
+            case "movements":
+                @if (!Loaded) { <Loading /> }
+                else if (movements.Count == 0) { <EmptyState Text="@T("common.empty")" /> }
+                else
+                {
+                    <div class="list">
+                        @foreach (var m in movements)
+                        {
+                            <div class="list-item">
+                                <span class="grow ellipsis">@m.ProductName<br /><small class="muted">@Fmt.DateTime(m.CreatedAt) · @T("inv.mv." + m.Type)</small></span>
+                                <span class="num @(m.QuantityDelta < 0 ? "debt" : "advance")">@(m.QuantityDelta > 0 ? "+" : "")@Fmt.Qty(m.QuantityDelta)</span>
+                            </div>
+                        }
+                    </div>
+                }
+                break;
+
+            case "expiring":
+                <div class="row">
+                    @foreach (var d in new[] { 7, 30, 90 })
+                    {
+                        <button type="button" class="chip @(days == d ? "info" : "")" @onclick="() => SetDaysAsync(d)">@d @T("common.days")</button>
+                    }
+                </div>
+                @if (!Loaded) { <Loading /> }
+                else if (expiring.Count == 0) { <EmptyState Icon="✅" Text="@T("inv.no_expiring")" /> }
+                else
+                {
+                    <div class="list">
+                        @foreach (var e in expiring)
+                        {
+                            <a class="list-item" href="products/@e.ProductId">
+                                <span class="grow ellipsis">@e.ProductName<br /><small class="muted">@WarehouseName(e.WarehouseId) · @Fmt.Qty(e.Remaining)</small></span>
+                                <span class="right"><span>@Fmt.Date(e.ExpiryDate)</span><small class="@(e.DaysLeft <= 0 ? "debt" : e.DaysLeft <= 7 ? "warn" : "muted")" style="display:block">@(e.DaysLeft <= 0 ? T("inv.expired") : $"{e.DaysLeft} {T("common.days")}")</small></span>
+                            </a>
+                        }
+                    </div>
+                }
+                break;
+        }
+    }
+</div>
+
+@code {
+    private static readonly string[] AllTabs = ["stock", "receipt", "document", "transfer", "journal", "movements", "expiring"];
+    private static readonly string[] DocKinds = ["WriteOff", "InventoryCount", "SupplierReturn", "Opening"];
+
+    [SupplyParameterFromQuery(Name = "tab")] public string? Tab { get; set; }
+    [SupplyParameterFromQuery(Name = "po")] public Guid? Po { get; set; }
+
+    private sealed class LineRow(ProductDto product)
+    {
+        public ProductDto Product { get; } = product;
+        public decimal? Quantity { get; set; }
+        public decimal? UnitCost { get; set; } = product.LastPurchasePrice;
+        public DateOnly? Expiry { get; set; }
+        public string? Lot { get; set; }
+        public decimal? NewSalePrice { get; set; }
+    }
+
+    private string tab = "stock";
+    private List<WarehouseDto> warehouses = [];
+    private List<SupplierDto> suppliers = [];
+    private List<MoneyAccountDto> accounts = [];
+    private List<StockItemDto> stock = [];
+    private List<TransferDto> transfers = [];
+    private List<GoodsReceiptDto> receipts = [];
+    private List<StockDocumentDto> documents = [];
+    private List<MovementDto> movements = [];
+    private List<ExpiringLotDto> expiring = [];
+    private List<LineRow> lines = [];
+    private Guid? warehouseId, toWarehouseId, supplierId, accountId, poId;
+    private string? poNumber, invoiceNo, note;
+    private string search = "";
+    private string docKind = "WriteOff";
+    private bool lowOnly;
+    private decimal? paidAmount;
+    private int days = 30;
+    private Guid submitKey = Guid.NewGuid();
+
+    private IEnumerable<string> VisibleTabs => AllTabs.Where(t => t switch
+    {
+        "receipt" or "document" => Can("StockManage"),
+        "transfer" => Can("StockManage") && warehouses.Count > 1,
+        _ => true,
+    });
+
+    private bool NeedsWarehouse => tab is "stock" or "receipt" or "document" or "transfer" or "movements";
+
+    private bool ReceiptValid => lines.Count > 0
+        && lines.All(l => l.Quantity > 0 && l.UnitCost >= 0 && (!l.Product.TrackExpiry || l.Expiry is not null))
+        && (paidAmount is null or 0 || accountId is not null)
+        && (paidAmount ?? 0) <= lines.Sum(LineTotal);
+
+    private bool DocumentValid => lines.Count > 0
+        && lines.All(l => docKind == "InventoryCount" ? l.Quantity >= 0 : l.Quantity > 0)
+        && (docKind != "SupplierReturn" || supplierId is not null)
+        && (docKind is not ("WriteOff" or "SupplierReturn") || !string.IsNullOrWhiteSpace(note));
+
+    protected override async Task OnInitializedAsync()
+    {
+        tab = AllTabs.Contains(Tab) ? Tab! : "stock";
+        await LoadAsync(async () =>
+        {
+            warehouses = (await Api.GetAsync<List<WarehouseDto>>("shop/warehouses")).Where(w => w.IsActive).ToList();
+            warehouseId = warehouses.FirstOrDefault(w => w.IsDefault)?.Id ?? warehouses.FirstOrDefault()?.Id;
+            if (Can("StockManage"))
+            {
+                accounts = await Api.GetAsync<List<MoneyAccountDto>>("shop/accounts");
+                accountId = accounts.FirstOrDefault(a => a.Kind == "Cash" && a.IsActive)?.Id;
+                if (HasFeature("Suppliers") && Can("SuppliersView"))
+                {
+                    suppliers = (await Api.GetAsync<PagedResult<SupplierDto>>("suppliers?pageSize=500")).Items.ToList();
+                }
+            }
+        });
+
+        if (Po is { } po && Can("StockManage"))
+        {
+            tab = "receipt";
+            await LoadPurchaseOrderAsync(po);
+        }
+
+        await LoadTabAsync();
+    }
+
+    private async Task LoadPurchaseOrderAsync(Guid id)
+    {
+        await RunAsync(async () =>
+        {
+            var order = await Api.GetAsync<PurchaseOrderDto>($"purchase-orders/{id}");
+            poId = order.Id;
+            poNumber = order.Number;
+            supplierId = order.SupplierId;
+            warehouseId = order.WarehouseId;
+            lines.Clear();
+            foreach (var l in order.Lines.Where(l => l.Quantity > l.ReceivedQuantity))
+            {
+                var product = await Api.GetAsync<ProductDto>($"catalog/products/{l.ProductId}");
+                lines.Add(new LineRow(product) { Quantity = l.Quantity - l.ReceivedQuantity, UnitCost = l.UnitCost });
+            }
+        });
+    }
+
+    private async Task SwitchAsync(string value)
+    {
+        tab = value;
+        lines.Clear();
+        note = null;
+        Error = null;
+        submitKey = Guid.NewGuid();
+        Nav.NavigateTo($"inventory?tab={value}", replace: true);
+        await LoadTabAsync();
+    }
+
+    private Task OnWarehouseChanged() => tab is "stock" or "movements" ? LoadTabAsync() : Task.CompletedTask;
+
+    private async Task SetDaysAsync(int value)
+    {
+        days = value;
+        await LoadTabAsync();
+    }
+
+    private async Task LoadTabAsync()
+    {
+        Loaded = false;
+        var wh = warehouseId is { } w ? $"&warehouseId={w}" : "";
+        await LoadAsync(async () =>
+        {
+            switch (tab)
+            {
+                case "stock":
+                    stock = (await Api.GetAsync<PagedResult<StockItemDto>>($"inventory/stock?pageSize=500&search={Q(search.Trim())}{wh}{(lowOnly ? "&lowOnly=true" : "")}")).Items.ToList();
+                    break;
+                case "transfer":
+                    transfers = (await Api.GetAsync<PagedResult<TransferDto>>("inventory/transfers?pageSize=30")).Items.ToList();
+                    break;
+                case "journal":
+                    receipts = (await Api.GetAsync<PagedResult<GoodsReceiptDto>>("inventory/receipts?pageSize=30")).Items.ToList();
+                    documents = (await Api.GetAsync<PagedResult<StockDocumentDto>>("inventory/documents?pageSize=30")).Items.ToList();
+                    break;
+                case "movements":
+                    movements = (await Api.GetAsync<PagedResult<MovementDto>>($"inventory/movements?pageSize=100{wh}")).Items.ToList();
+                    break;
+                case "expiring":
+                    expiring = (await Api.GetAsync<IReadOnlyList<ExpiringLotDto>>($"inventory/expiring?days={days}")).ToList();
+                    break;
+            }
+        });
+    }
+
+    private void AddLine(ProductDto product)
+    {
+        var existing = lines.FirstOrDefault(l => l.Product.Id == product.Id);
+        if (existing is not null)
+        {
+            existing.Quantity = (existing.Quantity ?? 0) + 1;
+            return;
+        }
+
+        lines.Add(new LineRow(product) { Quantity = docKind == "InventoryCount" && tab == "document" ? product.OnHand : 1 });
+    }
+
+    private static decimal LineTotal(LineRow l) => Math.Round((l.Quantity ?? 0) * (l.UnitCost ?? 0), 2, MidpointRounding.AwayFromZero);
+
+    private static string QtyText(decimal? value) => value is { } v ? Fmt.Qty(v) : "";
+
+    private string WarehouseName(Guid id) => warehouses.FirstOrDefault(w => w.Id == id)?.Name ?? "—";
+
+    private async Task SubmitReceiptAsync()
+    {
+        var total = lines.Sum(LineTotal);
+        var paid = supplierId is null ? total : paidAmount ?? 0m;
+        var request = new CreateGoodsReceiptRequest(
+            warehouseId!.Value, supplierId, poId, Blank(invoiceNo),
+            lines.Select(l => new ReceiptLineRequest(l.Product.Id, l.Quantity!.Value, l.UnitCost!.Value, l.Expiry, Blank(l.Lot), l.NewSalePrice)).ToList(),
+            paid, paid > 0 ? accountId : null, Blank(note));
+        if (await RunAsync(() => Api.PostAsync<GoodsReceiptDto>("inventory/receipts", request, submitKey), "common.saved"))
+        {
+            ResetForm();
+            poId = null;
+            paidAmount = null;
+            invoiceNo = null;
+        }
+    }
+
+    private async Task SubmitDocumentAsync()
+    {
+        var request = new CreateStockDocumentRequest(docKind, warehouseId!.Value, docKind == "SupplierReturn" ? supplierId : null, Blank(note),
+            lines.Select(l => new StockDocumentLineRequest(l.Product.Id, l.Quantity!.Value)).ToList());
+        if (await RunAsync(() => Api.PostAsync<StockDocumentDto>("inventory/documents", request, submitKey), "common.saved"))
+        {
+            ResetForm();
+        }
+    }
+
+    private async Task SubmitTransferAsync()
+    {
+        var request = new CreateTransferRequest(warehouseId!.Value, toWarehouseId!.Value,
+            lines.Select(l => new StockDocumentLineRequest(l.Product.Id, l.Quantity!.Value)).ToList(), Blank(note));
+        if (await RunAsync(() => Api.PostAsync<TransferDto>("inventory/transfers", request, submitKey), "common.saved"))
+        {
+            ResetForm();
+            await LoadTabAsync();
+        }
+    }
+
+    private async Task ReceiveTransferAsync(Guid id)
+    {
+        if (await RunAsync(() => Api.PostAsync<TransferDto>($"inventory/transfers/{id}/receive", null), "common.saved"))
+        {
+            await LoadTabAsync();
+        }
+    }
+
+    private void ResetForm()
+    {
+        lines.Clear();
+        note = null;
+        submitKey = Guid.NewGuid();
+    }
+
+    private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}

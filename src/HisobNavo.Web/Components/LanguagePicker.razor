@@ -1,0 +1,11 @@
+@inject AuthState Auth
+<div class="tabs" role="group" aria-label="@Auth.T("common.language")">
+    @foreach (var lang in UiTexts.Languages)
+    {
+        <button type="button" class="@(Auth.Language == lang ? "active" : "")" @onclick="() => Auth.SetLanguageAsync(lang)">@Names[lang]</button>
+    }
+</div>
+
+@code {
+    private static readonly Dictionary<string, string> Names = new() { ["tg"] = "Тоҷикӣ", ["ru"] = "Русский", ["uz"] = "O'zbek", ["en"] = "English" };
+}

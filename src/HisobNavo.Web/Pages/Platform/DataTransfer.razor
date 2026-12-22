@@ -1,0 +1,122 @@
+@page "/data"
+@inherits AppPage
+
+<PageTitle>@T("data.title")</PageTitle>
+<PageHeader Title="@T("data.title")" Back="more" />
+<div class="content stack">
+    <ErrorBanner Message="@Error" />
+
+    @if (Can("ReportsExport"))
+    {
+        <section class="card stack">
+            <h2 class="h3">@T("data.export")</h2>
+            @if (!HasFeature("Export"))
+            {
+                <div class="alert warn">@T("bill.feature_locked") <a href="billing">@T("bill.title")</a></div>
+            }
+            else
+            {
+                <div class="row">
+                    <label class="field grow"><span>@T("common.from")</span><input class="input" type="date" @bind="from" /></label>
+                    <label class="field grow"><span>@T("common.to")</span><input class="input" type="date" @bind="to" /></label>
+                </div>
+                <small class="muted">@T("data.period_hint")</small>
+                <div class="btn-row" style="flex-wrap:wrap">
+                    @foreach (var kind in ExportKinds)
+                    {
+                        <button type="button" class="btn secondary grow" disabled="@Busy" @onclick="() => ExportAsync(kind)">⬇ @T("data.kind." + kind)</button>
+                    }
+                </div>
+            }
+        </section>
+    }
+
+    @if (Can("ImportData"))
+    {
+        <section class="card stack">
+            <h2 class="h3">@T("data.import")</h2>
+            @if (!HasFeature("Import"))
+            {
+                <div class="alert warn">@T("bill.feature_locked") <a href="billing">@T("bill.title")</a></div>
+            }
+            else
+            {
+                <div class="tabs">
+                    @foreach (var kind in ImportKinds)
+                    {
+                        <button type="button" class="@(importKind == kind ? "active" : "")" @onclick="() => SelectImport(kind)">@T("data.kind." + kind)</button>
+                    }
+                </div>
+                <small class="muted">@T("data.import_hint")</small>
+                <button type="button" class="btn ghost small" disabled="@Busy" @onclick="TemplateAsync">📄 @T("data.template")</button>
+                <InputFile OnChange="OnFileSelected" accept=".xlsx" class="input" disabled="@Busy" />
+                @if (result is not null)
+                {
+                    <div class="stack">
+                        <div class="row small"><span class="grow">@T("data.total")</span><strong>@result.Total</strong></div>
+                        <div class="row small"><span class="grow">@T("data.created")</span><strong class="advance">@result.Created</strong></div>
+                        <div class="row small"><span class="grow">@T("data.updated")</span><strong>@result.Updated</strong></div>
+                        <div class="row small"><span class="grow">@T("data.skipped")</span><strong class="debt">@result.Skipped</strong></div>
+                        @if (result.Errors.Count > 0)
+                        {
+                            <div class="list">
+                                @foreach (var e in result.Errors.Take(100))
+                                {
+                                    <div class="list-item small"><span class="grow">@T("data.row") @e.Row @(e.Column is null ? "" : "· " + e.Column)</span><span class="debt">@UiTexts.Error(Auth.Language, e.Code)</span></div>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            }
+        </section>
+    }
+</div>
+
+@code {
+    private const long MaxBytes = 5 * 1024 * 1024;
+    private const string Xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    private static readonly string[] ExportKinds = ["customers", "operations", "products", "stock"];
+    private static readonly string[] ImportKinds = ["customers", "products"];
+
+    private DateOnly from = Fmt.Today().AddDays(-29), to = Fmt.Today();
+    private string importKind = "customers";
+    private ImportResultDto? result;
+
+    private void SelectImport(string kind)
+    {
+        importKind = kind;
+        result = null;
+    }
+
+    private Task ExportAsync(string kind) => RunAsync(async () =>
+    {
+        var bytes = await Api.GetBytesAsync($"data/export/{kind}?from={Q(from)}&to={Q(to)}");
+        await Files.SaveAsync($"{kind}_{Fmt.Iso(from)}_{Fmt.Iso(to)}.xlsx", Xlsx, bytes);
+    });
+
+    private Task TemplateAsync() => RunAsync(async () =>
+    {
+        var bytes = await Api.GetBytesAsync($"data/templates/{importKind}");
+        await Files.SaveAsync($"{importKind}-template.xlsx", Xlsx, bytes);
+    });
+
+    private async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        result = null;
+        var file = e.File;
+        if (file.Size is 0 or > MaxBytes || !file.Name.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase))
+        {
+            Error = T("data.file_invalid");
+            return;
+        }
+
+        await RunAsync(async () =>
+        {
+            await using var stream = file.OpenReadStream(MaxBytes);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            result = await Api.UploadAsync<ImportResultDto>($"data/import/{importKind}", ms.ToArray(), file.Name);
+        });
+    }
+}

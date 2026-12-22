@@ -1,0 +1,96 @@
+@page "/suppliers"
+@inherits AppPage
+
+<PageTitle>@T("sup.title")</PageTitle>
+<PageHeader Title="@T("sup.title")" Back="more">
+    @if (Can("PurchasesManage")) { <a class="icon-btn" href="purchase-orders" aria-label="@T("po.title")">📋</a> }
+</PageHeader>
+<div class="content stack">
+    @if (!HasFeature("Suppliers"))
+    {
+        <div class="alert warn">@T("bill.feature_locked") <a href="billing">@T("bill.title")</a></div>
+    }
+    else
+    {
+        <input class="input search" type="search" placeholder="@T("common.search")" @bind="search" @bind:event="onchange" @bind:after="ReloadAsync" />
+        <label class="check"><input type="checkbox" @bind="archived" @bind:after="ReloadAsync" /> @T("common.archived")</label>
+        <ErrorBanner Message="@Error" />
+        @if (!Loaded)
+        {
+            <Loading />
+        }
+        else if (items.Count == 0)
+        {
+            <EmptyState Icon="🚚" Text="@T("common.empty")" />
+        }
+        else
+        {
+            <div class="row small muted"><span class="grow">@T("sup.total_owed")</span><span class="num debt">@Money(items.Where(i => i.Balance > 0).Sum(i => i.Balance))</span></div>
+            <div class="list">
+                @foreach (var s in items)
+                {
+                    <a class="list-item" href="suppliers/@s.Id">
+                        <span class="avatar">@Fmt.Initials(s.Name)</span>
+                        <span class="grow" style="min-width:0">
+                            <span class="ellipsis" style="display:block">@s.Name</span>
+                            <small class="muted">@s.Phone @(s.LastOperationAt is { } l ? "· " + Fmt.Date(l) : "")</small>
+                        </span>
+                        <span class="num @(s.Balance > 0 ? "debt" : s.Balance < 0 ? "advance" : "muted")">@Money(Math.Abs(s.Balance))</span>
+                    </a>
+                }
+            </div>
+            <Pager Page="page" PageSize="50" Total="total" OnMore="MoreAsync" />
+        }
+    }
+</div>
+@if (Can("SuppliersManage") && HasFeature("Suppliers"))
+{
+    <button type="button" class="fab" aria-label="@T("sup.new")" @onclick="() => editOpen = true">＋</button>
+}
+
+<Modal Visible="editOpen" Title="@T("sup.new")" OnClose="() => editOpen = false">
+    <SupplierForm OnSaved="OnCreated" />
+</Modal>
+
+@code {
+    private readonly List<SupplierDto> items = [];
+    private string search = "";
+    private bool archived;
+    private bool editOpen;
+    private int page = 1;
+    private int total;
+
+    protected override Task OnInitializedAsync() => ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        page = 1;
+        items.Clear();
+        Loaded = false;
+        await LoadAsync(FetchAsync);
+    }
+
+    private async Task MoreAsync()
+    {
+        page++;
+        await LoadAsync(FetchAsync);
+    }
+
+    private async Task FetchAsync()
+    {
+        if (!HasFeature("Suppliers"))
+        {
+            return;
+        }
+
+        var result = await Api.GetAsync<PagedResult<SupplierDto>>($"suppliers?page={page}&pageSize=50&archived={archived.ToString().ToLowerInvariant()}&search={Q(search.Trim())}");
+        items.AddRange(result.Items);
+        total = result.Total;
+    }
+
+    private void OnCreated(SupplierDto supplier)
+    {
+        editOpen = false;
+        Nav.NavigateTo($"suppliers/{supplier.Id}");
+    }
+}

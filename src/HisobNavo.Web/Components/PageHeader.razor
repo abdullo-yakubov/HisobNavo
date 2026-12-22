@@ -1,0 +1,14 @@
+<header class="topbar">
+    @if (Back is not null)
+    {
+        <a class="back icon-btn" href="@Back" aria-label="back">‹</a>
+    }
+    <h1 class="ellipsis">@Title</h1>
+    <div class="actions">@ChildContent</div>
+</header>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string? Back { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

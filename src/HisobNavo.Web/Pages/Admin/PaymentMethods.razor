@@ -1,0 +1,219 @@
+@page "/payment-methods"
+@inherits AppPage
+
+<PageTitle>@T("pm.title")</PageTitle>
+<PageHeader Title="@T("pm.title")" Back="more" />
+<div class="content stack">
+    <div class="tabs">
+        <button type="button" class="@(tab == "methods" ? "active" : "")" @onclick='() => tab = "methods"'>@T("pm.methods")</button>
+        <button type="button" class="@(tab == "categories" ? "active" : "")" @onclick='() => tab = "categories"'>@T("exp.categories")</button>
+    </div>
+    <ErrorBanner Message="@Error" />
+    @if (!Loaded)
+    {
+        <Loading />
+    }
+    else if (tab == "methods")
+    {
+        <div class="list">
+            @foreach (var m in methods.OrderBy(m => m.SortOrder))
+            {
+                <button type="button" class="list-item" @onclick="() => EditMethod(m)">
+                    <span class="grow" style="min-width:0">
+                        <span style="display:block">@m.Name <small class="muted">@m.Code</small></span>
+                        <small class="muted">@AccountName(m.MoneyAccountId) @(m.IsCash ? "· " + T("pm.is_cash") : "")</small>
+                    </span>
+                    @if (m.AutoDeduction && m.CurrentRate > 0) { <span class="chip warn">−@Fmt.Percent(m.CurrentRate)</span> }
+                    @if (!m.IsActive) { <span class="chip bad">@T("common.archived")</span> }
+                </button>
+            }
+        </div>
+        <button type="button" class="btn secondary block" @onclick="NewMethod">＋ @T("pm.new")</button>
+    }
+    else
+    {
+        <div class="list">
+            @foreach (var c in categories)
+            {
+                <button type="button" class="list-item" @onclick="() => EditCategory(c)">
+                    <span class="grow">@c.Name <small class="muted">@c.Code</small></span>
+                    @if (!c.IsActive) { <span class="chip bad">@T("common.archived")</span> }
+                </button>
+            }
+        </div>
+        <button type="button" class="btn secondary block" @onclick="NewCategory">＋ @T("pm.new_category")</button>
+    }
+</div>
+
+<Modal Visible="methodForm" Title="@(methodId is null ? T("pm.new") : name)" OnClose="() => methodForm = false">
+    <form class="stack" @onsubmit="SaveMethodAsync">
+        <label class="field"><span>@T("common.name") *</span><input class="input" @bind="name" maxlength="80" required /></label>
+        <label class="field"><span>@T("pm.code") *</span><input class="input" @bind="code" maxlength="40" pattern="[a-z0-9_]+" required disabled="@(methodId is not null)" /></label>
+        <label class="field"><span>@T("common.account") *</span>
+            <select class="input" @bind="accountId">
+                <option value="">—</option>
+                @foreach (var a in accounts.Where(a => a.IsActive)) { <option value="@a.Id">@a.Name</option> }
+            </select>
+        </label>
+        <label class="field"><span>@T("pm.sort")</span><input class="input" type="number" min="0" max="999" @bind="sortOrder" /></label>
+        <label class="check"><input type="checkbox" @bind="isCash" /> @T("pm.is_cash")</label>
+        <label class="check"><input type="checkbox" @bind="autoDeduction" /> @T("pm.auto_deduction")</label>
+        <label class="check"><input type="checkbox" @bind="active" /> @T("common.active")</label>
+        <button type="submit" class="btn primary block" disabled="@(Busy || !MethodValid)">@T("common.save")</button>
+    </form>
+
+    @if (methodId is { } mid)
+    {
+        <hr />
+        <h3 class="h3">@T("ded.title")</h3>
+        <small class="muted">@T("ded.history_hint")</small>
+        <div class="list">
+            @foreach (var r in rules.Where(r => r.PaymentMethodId == mid).OrderByDescending(r => r.ValidFrom))
+            {
+                <div class="list-item">
+                    <span class="grow">@T("pm.kind." + r.Kind) · @Fmt.Percent(r.Rate) <small class="muted" style="display:block">@T("ded.valid_from") @Fmt.Date(r.ValidFrom) @r.Note</small></span>
+                </div>
+            }
+        </div>
+        @if (Can("SettingsManage"))
+        {
+            <form class="stack" @onsubmit="AddRuleAsync">
+                <div class="row">
+                    <select class="input grow" @bind="ruleKind">
+                        @foreach (var k in RuleKinds) { <option value="@k">@T("pm.kind." + k)</option> }
+                    </select>
+                    <input class="input" style="max-width:110px" type="text" inputmode="decimal" placeholder="%" @bind="ratePercent" aria-label="@T("ded.rate")" />
+                </div>
+                <label class="field"><span>@T("ded.valid_from")</span><input class="input" type="date" @bind="ruleFrom" /></label>
+                <input class="input" placeholder="@T("common.comment")" maxlength="250" @bind="ruleNote" />
+                <button type="submit" class="btn secondary block" disabled="@(Busy || ParsedRate is null)">＋ @T("ded.new")</button>
+            </form>
+        }
+    }
+</Modal>
+
+<Modal Visible="categoryForm" Title="@(categoryId is null ? T("pm.new_category") : name)" OnClose="() => categoryForm = false">
+    <form class="stack" @onsubmit="SaveCategoryAsync">
+        <label class="field"><span>@T("common.name") *</span><input class="input" @bind="name" maxlength="80" required /></label>
+        <label class="field"><span>@T("pm.code") *</span><input class="input" @bind="code" maxlength="40" pattern="[a-z0-9_]+" required disabled="@(categoryId is not null)" /></label>
+        <label class="check"><input type="checkbox" @bind="active" /> @T("common.active")</label>
+        <button type="submit" class="btn primary block" disabled="@(Busy || string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(code))">@T("common.save")</button>
+    </form>
+</Modal>
+
+@code {
+    private static readonly string[] RuleKinds = ["Commission", "TaxWithholding", "Other"];
+    private string tab = "methods";
+    private List<PaymentMethodDto> methods = [];
+    private List<DeductionRuleDto> rules = [];
+    private List<ExpenseCategoryDto> categories = [];
+    private List<MoneyAccountDto> accounts = [];
+
+    private bool methodForm, categoryForm, isCash, autoDeduction, active = true;
+    private Guid? methodId, categoryId, accountId;
+    private string name = "", code = "", ruleKind = "Commission";
+    private int sortOrder;
+    private string? ratePercent, ruleNote;
+    private DateOnly ruleFrom = Fmt.Today();
+
+    private bool MethodValid => !string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(code) && accountId is not null;
+
+    /// <summary>Rate entered in percent (3 = 3 %), stored as a fraction (0.03). Accepts 0..100.</summary>
+    private decimal? ParsedRate => Fmt.ParseDecimal(ratePercent) is { } p && p >= 0 && p <= 100 ? Math.Round(p / 100m, 6) : null;
+
+    private string AccountName(Guid id) => accounts.FirstOrDefault(a => a.Id == id)?.Name ?? "";
+
+    protected override Task OnInitializedAsync() => LoadAsync(FetchAsync);
+
+    private async Task FetchAsync()
+    {
+        methods = await Api.GetAsync<List<PaymentMethodDto>>("shop/payment-methods");
+        rules = await Api.GetAsync<List<DeductionRuleDto>>("shop/deduction-rules");
+        categories = await Api.GetAsync<List<ExpenseCategoryDto>>("shop/expense-categories");
+        accounts = await Api.GetAsync<List<MoneyAccountDto>>("shop/accounts");
+    }
+
+    private void NewMethod()
+    {
+        methodId = null;
+        name = code = "";
+        accountId = accounts.FirstOrDefault(a => a.IsActive)?.Id;
+        isCash = autoDeduction = false;
+        active = true;
+        sortOrder = methods.Count == 0 ? 0 : methods.Max(m => m.SortOrder) + 1;
+        methodForm = true;
+    }
+
+    private void EditMethod(PaymentMethodDto m)
+    {
+        methodId = m.Id;
+        name = m.Name;
+        code = m.Code;
+        accountId = m.MoneyAccountId;
+        isCash = m.IsCash;
+        autoDeduction = m.AutoDeduction;
+        active = m.IsActive;
+        sortOrder = m.SortOrder;
+        ratePercent = ruleNote = null;
+        ruleFrom = Fmt.Today();
+        methodForm = true;
+    }
+
+    private void NewCategory()
+    {
+        categoryId = null;
+        name = code = "";
+        active = true;
+        categoryForm = true;
+    }
+
+    private void EditCategory(ExpenseCategoryDto c)
+    {
+        categoryId = c.Id;
+        name = c.Name;
+        code = c.Code;
+        active = c.IsActive;
+        categoryForm = true;
+    }
+
+    private async Task SaveMethodAsync()
+    {
+        if (accountId is not { } account) return;
+        var request = new SavePaymentMethodRequest(code.Trim().ToLowerInvariant(), name.Trim(), account, isCash, autoDeduction, active, sortOrder);
+        if (await RunAsync(async () =>
+            {
+                if (methodId is null) await Api.PostAsync<PaymentMethodDto>("shop/payment-methods", request);
+                else await Api.PutAsync($"shop/payment-methods/{methodId}", request);
+                await FetchAsync();
+            }, "common.saved"))
+        {
+            methodForm = false;
+        }
+    }
+
+    private async Task AddRuleAsync()
+    {
+        if (methodId is not { } mid || ParsedRate is not { } rate) return;
+        await RunAsync(async () =>
+        {
+            await Api.PostAsync<DeductionRuleDto>("shop/deduction-rules",
+                new CreateDeductionRuleRequest(mid, ruleKind, rate, ruleFrom, string.IsNullOrWhiteSpace(ruleNote) ? null : ruleNote.Trim()));
+            ratePercent = ruleNote = null;
+            await FetchAsync();
+        }, "common.saved");
+    }
+
+    private async Task SaveCategoryAsync()
+    {
+        var request = new SaveExpenseCategoryRequest(code.Trim().ToLowerInvariant(), name.Trim(), active);
+        if (await RunAsync(async () =>
+            {
+                if (categoryId is null) await Api.PostAsync<ExpenseCategoryDto>("shop/expense-categories", request);
+                else await Api.PutAsync($"shop/expense-categories/{categoryId}", request);
+                await FetchAsync();
+            }, "common.saved"))
+        {
+            categoryForm = false;
+        }
+    }
+}

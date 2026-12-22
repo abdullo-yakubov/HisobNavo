@@ -1,0 +1,67 @@
+@page "/audit"
+@inherits AppPage
+
+<PageTitle>@T("audit.title")</PageTitle>
+<PageHeader Title="@T("audit.title")" Back="more" />
+<div class="content stack">
+    <input class="input search" type="search" placeholder="@T("audit.action_filter")" @bind="action" @bind:event="onchange" @bind:after="ReloadAsync" />
+    <ErrorBanner Message="@Error" />
+    @if (!Loaded)
+    {
+        <Loading />
+    }
+    else if (items.Count == 0)
+    {
+        <EmptyState Icon="📜" Text="@T("common.empty")" />
+    }
+    else
+    {
+        <div class="list">
+            @foreach (var e in items)
+            {
+                <button type="button" class="list-item" @onclick="() => expanded = expanded == e.Id ? null : e.Id">
+                    <span class="grow" style="min-width:0">
+                        <span style="display:block"><code>@e.Action</code> · @e.EntityType</span>
+                        <small class="muted" style="display:block">@Fmt.DateTime(e.CreatedAt) · @(e.UserName ?? "system") @(e.Ip is null ? "" : "· " + e.Ip)</small>
+                        @if (expanded == e.Id && !string.IsNullOrEmpty(e.Data))
+                        {
+                            <pre class="small" style="white-space:pre-wrap;word-break:break-all;margin:6px 0 0">@e.Data</pre>
+                        }
+                    </span>
+                </button>
+            }
+        </div>
+        <Pager Page="page" PageSize="PageSize" Total="total" OnMore="MoreAsync" />
+    }
+</div>
+
+@code {
+    private const int PageSize = 50;
+    private readonly List<AuditEntryDto> items = [];
+    private string action = "";
+    private Guid? expanded;
+    private int page = 1, total;
+
+    protected override Task OnInitializedAsync() => ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        page = 1;
+        items.Clear();
+        Loaded = false;
+        await LoadAsync(FetchAsync);
+    }
+
+    private async Task MoreAsync()
+    {
+        page++;
+        await LoadAsync(FetchAsync);
+    }
+
+    private async Task FetchAsync()
+    {
+        var result = await Api.GetAsync<PagedResult<AuditEntryDto>>($"shop/audit?page={page}&pageSize={PageSize}&action={Q(action.Trim())}");
+        items.AddRange(result.Items);
+        total = result.Total;
+    }
+}

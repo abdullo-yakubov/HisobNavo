@@ -1,0 +1,15 @@
+<div class="kpi">
+    <div class="small muted">@Label</div>
+    <div class="num @Css">@Value</div>
+    @if (Sub is not null)
+    {
+        <div class="small muted">@Sub</div>
+    }
+</div>
+
+@code {
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public string? Sub { get; set; }
+    [Parameter] public string Css { get; set; } = "";
+}

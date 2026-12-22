@@ -1,0 +1,84 @@
+@page "/more"
+@inherits AppPage
+
+<PageTitle>@T("nav.more")</PageTitle>
+<PageHeader Title="@T("nav.more")" />
+<div class="content stack">
+    @if (Auth.Me is { } me)
+    {
+        <a class="card row" href="settings">
+            <span class="avatar">@Fmt.Initials(me.FullName)</span>
+            <span class="grow" style="min-width:0">
+                <strong class="ellipsis" style="display:block">@me.FullName</strong>
+                <small class="muted">@me.ShopName · @T("role." + me.Role) · @me.Plan</small>
+            </span>
+            <span aria-hidden="true">›</span>
+        </a>
+    }
+    @foreach (var group in Groups)
+    {
+        var visible = group.Items.Where(i => (i.Permission is null || Can(i.Permission)) && (i.Feature is null || HasFeature(i.Feature))).ToList();
+        if (visible.Count == 0) continue;
+        <section>
+            <h2 class="small muted">@T(group.Title)</h2>
+            <div class="list card" style="padding:0">
+                @foreach (var item in visible)
+                {
+                    <a class="list-item" href="@item.Href">
+                        <span aria-hidden="true">@item.Icon</span>
+                        <span class="grow">@T(item.Title)</span>
+                        @if (item.Href == "sync" && Queue.PendingCount > 0) { <span class="chip warn">@Queue.PendingCount</span> }
+                        <span aria-hidden="true">›</span>
+                    </a>
+                }
+            </div>
+        </section>
+    }
+    <button type="button" class="btn ghost block" @onclick="LogoutAsync">⎋ @T("auth.logout")</button>
+    <p class="small muted" style="text-align:center">HisobNavo · v6</p>
+</div>
+
+@code {
+    private sealed record Item(string Href, string Icon, string Title, string? Permission = null, string? Feature = null);
+    private sealed record Group(string Title, Item[] Items);
+
+    private static readonly Group[] Groups =
+    [
+        new("more.group.trade",
+        [
+            new("pos", "🛒", "pos.title", "SalesCreate", "Pos"),
+            new("shifts", "⏱", "shift.title", "ShiftOperate", "Pos"),
+            new("inventory", "📦", "inv.title", "StockView", "Inventory"),
+            new("suppliers", "🚚", "sup.title", "SuppliersView", "Suppliers"),
+            new("purchase-orders", "📋", "po.title", "PurchasesManage", "Suppliers"),
+        ]),
+        new("more.group.money",
+        [
+            new("money", "💰", "money.title", "ExpensesView"),
+            new("reports", "📊", "rep.title", "ReportsToday"),
+            new("assistant", "🤖", "ai.title", "AssistantUse", "Assistant"),
+        ]),
+        new("more.group.shop",
+        [
+            new("staff", "👥", "staff.title", "MembersManage"),
+            new("branches", "🏬", "branch.title", "BranchesManage"),
+            new("payment-methods", "💳", "pm.title", "SettingsManage"),
+            new("notifications", "🔔", "ntf.title", "CustomersManage"),
+            new("data", "📁", "data.title", "ReportsExport"),
+            new("audit", "🛡", "audit.title", "AuditView"),
+            new("billing", "⭐", "bill.title", "BillingManage"),
+        ]),
+        new("more.group.app",
+        [
+            new("settings", "⚙", "set.title"),
+            new("sync", "🔄", "sync.title"),
+            new("onboarding", "🚀", "onb.title", "SettingsManage"),
+        ]),
+    ];
+
+    private async Task LogoutAsync()
+    {
+        await Auth.LogoutAsync();
+        Nav.NavigateTo("login", replace: true);
+    }
+}

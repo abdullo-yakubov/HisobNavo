@@ -1,0 +1,32 @@
+# Build output
+bin/
+obj/
+artifacts/
+publish/
+TestResults/
+node_modules/
+*.trx
+coverage*.xml
+
+# IDE
+.vs/
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.user
+*.suo
+
+# Secrets — never commit (use user-secrets locally, environment / secret store in prod)
+.env
+.env.*
+!.env.example
+appsettings.*.local.json
+*.pfx
+*.pem
+*.p12
+secrets/
+
+# Misc
+.DS_Store
+Thumbs.db
+efbundle*

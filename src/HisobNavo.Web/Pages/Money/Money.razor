@@ -1,0 +1,272 @@
+@page "/money"
+@inherits AppPage
+
+<PageTitle>@T("money.title")</PageTitle>
+<PageHeader Title="@T("money.title")" Back="more" />
+<div class="content stack">
+    <ErrorBanner Message="@Error" />
+    @if (accounts.Count > 0)
+    {
+        <div class="kpis">
+            @foreach (var a in accounts.Where(a => a.IsActive))
+            {
+                <Kpi Label="@a.Name" Value="@Money(a.Balance)" Sub="@T("acc.kind." + a.Kind)" Css="@(a.Balance < 0 ? "debt" : "")" />
+            }
+        </div>
+    }
+    <div class="btn-row" style="flex-wrap:wrap">
+        @if (Can("ExpensesManage"))
+        {
+            <button type="button" class="btn primary grow" @onclick='() => Open("expense")'>➖ @T("money.expense")</button>
+        }
+        @if (Can("ShiftOperate") || Can("AccountsManage"))
+        {
+            <button type="button" class="btn secondary grow" @onclick='() => Open("cash")'>⇅ @T("money.cash_move")</button>
+        }
+        @if (Can("AccountsManage"))
+        {
+            <button type="button" class="btn secondary grow" @onclick='() => Open("transfer")'>⇄ @T("money.transfer")</button>
+        }
+    </div>
+
+    <h2>@T("money.journal")</h2>
+    <div class="row">
+        <input class="input grow" type="date" @bind="from" @bind:after="ReloadAsync" aria-label="@T("common.from")" />
+        <input class="input grow" type="date" @bind="to" @bind:after="ReloadAsync" aria-label="@T("common.to")" />
+    </div>
+    <div class="row">
+        <select class="input grow" @bind="type" @bind:after="ReloadAsync" aria-label="@T("common.type")">
+            <option value="">@T("common.all")</option>
+            @foreach (var t in Types) { <option value="@t">@T("op." + t)</option> }
+        </select>
+        <select class="input grow" @bind="accountFilter" @bind:after="ReloadAsync" aria-label="@T("common.account")">
+            <option value="">@T("common.all")</option>
+            @foreach (var a in accounts) { <option value="@a.Id">@a.Name</option> }
+        </select>
+    </div>
+    @if (!Loaded)
+    {
+        <Loading />
+    }
+    else if (ops.Count == 0)
+    {
+        <EmptyState Icon="📒" Text="@T("common.empty")" />
+    }
+    else
+    {
+        <div class="list">
+            @foreach (var op in ops)
+            {
+                <div class="list-item">
+                    <span class="grow" style="min-width:0">
+                        <span style="display:block">@T("op." + op.Type) @if (op.ReversedById is not null) { <span class="chip bad">@T("op.reversed")</span> }</span>
+                        <small class="muted ellipsis" style="display:block">@Fmt.DateTime(op.CreatedAt) · @op.CreatedByName · @(op.CustomerName ?? op.SupplierName) @op.Comment</small>
+                        @if (op.DeductionAmount > 0) { <small class="muted">@T("op.gross") @Fmt.Amount(op.GrossAmount) · @T("op.deduction") @Fmt.Amount(op.DeductionAmount)</small> }
+                    </span>
+                    <span class="right">
+                        <span class="num @(op.CashDelta < 0 ? "debt" : op.CashDelta > 0 ? "advance" : "")">@(op.CashDelta > 0 ? "+" : op.CashDelta < 0 ? "−" : "")@Fmt.Amount(op.CashDelta != 0 ? Math.Abs(op.CashDelta) : op.Amount)</span>
+                        @if (op.CanReverse && op.ReversedById is null && op.Type != "Reversal")
+                        {
+                            <button type="button" class="btn ghost small" @onclick="() => AskReverse(op)">↶</button>
+                        }
+                    </span>
+                </div>
+            }
+        </div>
+        <Pager Page="page" PageSize="50" Total="total" OnMore="MoreAsync" />
+    }
+</div>
+
+<Modal Visible="form is not null" Title="@(form is null ? "" : T("money." + (form == "cash" ? "cash_move" : form)))" OnClose="() => form = null">
+    <form class="stack" @onsubmit="SubmitAsync">
+        <ErrorBanner Message="@formError" />
+        @if (form == "cash")
+        {
+            <div class="tabs">
+                <button type="button" class="@(cashIn ? "active" : "")" @onclick="() => cashIn = true">@T("money.cash_in")</button>
+                <button type="button" class="@(cashIn ? "" : "active")" @onclick="() => cashIn = false">@T("money.cash_out")</button>
+            </div>
+        }
+        @if (form == "expense")
+        {
+            <label class="field"><span>@T("money.category") *</span>
+                <select class="input" @bind="categoryId">
+                    @foreach (var c in categories.Where(c => c.IsActive)) { <option value="@c.Id">@c.Name</option> }
+                </select>
+            </label>
+        }
+        <label class="field"><span>@(form == "transfer" ? T("money.from_account") : T("common.account"))</span>
+            <select class="input" @bind="accountId">
+                @foreach (var a in accounts.Where(a => a.IsActive)) { <option value="@a.Id">@a.Name (@Fmt.Amount(a.Balance))</option> }
+            </select>
+        </label>
+        @if (form == "transfer")
+        {
+            <label class="field"><span>@T("money.to_account")</span>
+                <select class="input" @bind="toAccountId">
+                    <option value="">—</option>
+                    @foreach (var a in accounts.Where(a => a.IsActive && a.Id != accountId)) { <option value="@a.Id">@a.Name</option> }
+                </select>
+            </label>
+        }
+        <AmountInput Label="@T("common.amount")" @bind-Value="amount" />
+        <label class="field"><span>@(form == "cash" ? T("common.reason") + " *" : T("common.comment"))</span><input class="input" @bind="comment" maxlength="500" /></label>
+        <button type="submit" class="btn primary block" disabled="@(Busy || !FormValid)">@T("common.save")</button>
+    </form>
+</Modal>
+
+<Modal Visible="reverseTarget is not null" Title="@T("op.reverse")" OnClose="() => reverseTarget = null">
+    <form class="stack" @onsubmit="ReverseAsync">
+        <p>@T("op." + reverseTarget?.Type) · @Fmt.Amount(reverseTarget?.Amount ?? 0)</p>
+        <label class="field"><span>@T("common.reason") *</span><input class="input" @bind="reverseReason" maxlength="500" required /></label>
+        <button type="submit" class="btn danger block" disabled="@(Busy || string.IsNullOrWhiteSpace(reverseReason))">@T("op.reverse")</button>
+    </form>
+</Modal>
+
+@code {
+    private static readonly string[] Types = ["Sale", "SaleReturn", "DebtIssue", "DebtRepayment", "CashIn", "CashOut", "Expense", "SupplierPurchase", "SupplierPayment", "AccountTransferOut", "AccountTransferIn", "Reversal"];
+
+    private List<MoneyAccountDto> accounts = [];
+    private List<ExpenseCategoryDto> categories = [];
+    private readonly List<OperationDto> ops = [];
+    private DateOnly from = Fmt.Today().AddDays(-6), to = Fmt.Today();
+    private string type = "";
+    private Guid? accountFilter;
+    private int page = 1;
+    private int total;
+
+    private string? form, comment, formError, reverseReason;
+    private bool cashIn = true;
+    private Guid? accountId, toAccountId, categoryId;
+    private decimal? amount;
+    private Guid formKey;
+    private OperationDto? reverseTarget;
+
+    private bool FormValid => amount is not null && accountId is not null && form switch
+    {
+        "expense" => categoryId is not null,
+        "transfer" => toAccountId is not null && toAccountId != accountId,
+        "cash" => !string.IsNullOrWhiteSpace(comment),
+        _ => false,
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadReferenceAsync();
+        await ReloadAsync();
+    }
+
+    private async Task LoadReferenceAsync()
+    {
+        try
+        {
+            accounts = await Api.GetAsync<List<MoneyAccountDto>>("shop/accounts");
+            if (Can("ExpensesManage"))
+            {
+                categories = await Api.GetAsync<List<ExpenseCategoryDto>>("shop/expense-categories");
+            }
+        }
+        catch (ApiException ex)
+        {
+            Error = ErrorText(ex);
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        page = 1;
+        ops.Clear();
+        Loaded = false;
+        await LoadAsync(FetchAsync);
+    }
+
+    private async Task MoreAsync()
+    {
+        page++;
+        await LoadAsync(FetchAsync);
+    }
+
+    private async Task FetchAsync()
+    {
+        var url = $"operations?page={page}&pageSize=50&from={Fmt.Iso(from)}&to={Fmt.Iso(to)}";
+        if (type != "") url += "&type=" + type;
+        if (accountFilter is { } a) url += $"&moneyAccountId={a}";
+        var result = await Api.GetAsync<PagedResult<OperationDto>>(url);
+        ops.AddRange(result.Items);
+        total = result.Total;
+    }
+
+    private void Open(string kind)
+    {
+        form = kind;
+        formError = null;
+        amount = null;
+        comment = null;
+        toAccountId = null;
+        accountId = accounts.FirstOrDefault(a => a.Kind == "Cash" && a.IsActive)?.Id ?? accounts.FirstOrDefault(a => a.IsActive)?.Id;
+        categoryId ??= categories.FirstOrDefault(c => c.IsActive)?.Id;
+        formKey = Guid.NewGuid();
+    }
+
+    private async Task SubmitAsync()
+    {
+        Busy = true;
+        formError = null;
+        var text = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
+        try
+        {
+            switch (form)
+            {
+                case "expense":
+                    await Api.PostAsync<OperationDto>("operations/expenses", new ExpenseRequest(categoryId!.Value, accountId!.Value, amount!.Value, text), formKey);
+                    break;
+                case "transfer":
+                    await Api.PostAsync<OperationDto>("operations/transfers", new TransferRequest(accountId!.Value, toAccountId!.Value, amount!.Value, text), formKey);
+                    break;
+                case "cash":
+                    await Api.PostAsync<OperationDto>("operations/cash", new CashMovementRequest(cashIn, accountId!.Value, amount!.Value, text!), formKey);
+                    break;
+            }
+
+            form = null;
+            Toast.Ok(T("common.saved"));
+        }
+        catch (ApiException ex) when (ex.IsNetwork && form == "expense" && HasFeature("Offline"))
+        {
+            await Queue.EnqueueAsync(SyncCommandTypes.CreateExpense, new ExpenseRequest(categoryId!.Value, accountId!.Value, amount!.Value, text), T("money.expense"), amount, formKey);
+            form = null;
+            Toast.Show(T("sync.queued"), "info");
+        }
+        catch (ApiException ex)
+        {
+            formError = ErrorText(ex);
+        }
+        finally
+        {
+            Busy = false;
+        }
+
+        if (form is null)
+        {
+            await LoadReferenceAsync();
+            await ReloadAsync();
+        }
+    }
+
+    private void AskReverse(OperationDto op)
+    {
+        reverseTarget = op;
+        reverseReason = null;
+    }
+
+    private async Task ReverseAsync()
+    {
+        var target = reverseTarget!;
+        if (await RunAsync(() => Api.PostAsync<CreateOperationResponse>($"operations/{target.Id}/reverse", new ReverseOperationRequest(reverseReason!.Trim()), Guid.NewGuid()), "common.saved"))
+        {
+            reverseTarget = null;
+            await LoadReferenceAsync();
+            await ReloadAsync();
+        }
+    }
+}

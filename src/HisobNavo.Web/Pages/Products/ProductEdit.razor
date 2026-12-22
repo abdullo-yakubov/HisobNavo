@@ -1,0 +1,169 @@
+@page "/products/new"
+@page "/products/{Id:guid}"
+@inherits AppPage
+
+<PageTitle>@(Id is null ? T("products.new") : product?.Name)</PageTitle>
+<PageHeader Title="@(Id is null ? T("products.new") : product?.Name ?? T("products.title"))" Back="products" />
+<div class="content stack">
+    <ErrorBanner Message="@Error" />
+    @if (Id is not null && !Loaded)
+    {
+        <Loading Rows="5" />
+    }
+    else
+    {
+        @if (product is not null)
+        {
+            <div class="kpis">
+                <Kpi Label="@T("products.on_hand")" Value="@($"{Fmt.Qty(product.OnHand)} {T("unit." + product.Unit)}")" Css="@(product.OnHand <= product.MinStock ? "debt" : "")" />
+                @if (Can("ReportsFull"))
+                {
+                    <Kpi Label="@T("products.avg_cost")" Value="@(product.AverageCost is { } ac ? Money(ac) : "—")" Sub="@(product.CostReliable ? null : T("products.cost_unreliable"))" />
+                }
+            </div>
+        }
+
+        <form class="stack" @onsubmit="SaveAsync">
+            <fieldset class="stack" disabled="@(!Can("ProductsManage"))" style="border:0;padding:0;margin:0">
+                <label class="field"><span>@T("common.name") *</span><input class="input" @bind="name" required maxlength="200" /></label>
+                <div class="row">
+                    <label class="field grow"><span>SKU</span><input class="input" @bind="sku" maxlength="64" /></label>
+                    <label class="field grow"><span>@T("products.barcode")</span><input class="input" @bind="barcode" maxlength="64" inputmode="numeric" /></label>
+                </div>
+                <div class="row">
+                    <label class="field grow"><span>@T("products.unit")</span>
+                        <select class="input" @bind="unit">
+                            @foreach (var u in Units) { <option value="@u">@T("unit." + u)</option> }
+                        </select>
+                    </label>
+                    <label class="field grow"><span>@T("products.category")</span>
+                        <select class="input" @bind="categoryId">
+                            <option value="">—</option>
+                            @foreach (var c in categories) { <option value="@c.Id">@c.Name</option> }
+                        </select>
+                    </label>
+                </div>
+                @if (Can("ProductsManage"))
+                {
+                    <div class="row">
+                        <input class="input grow" placeholder="@T("products.new_category")" @bind="newCategory" maxlength="100" />
+                        <button type="button" class="btn secondary" disabled="@string.IsNullOrWhiteSpace(newCategory)" @onclick="AddCategoryAsync">＋</button>
+                    </div>
+                }
+                <AmountInput Label="@($"{T("products.sale_price")} *")" @bind-Value="salePrice" />
+                <AmountInput Label="@T("products.purchase_price")" @bind-Value="purchasePrice" AllowZero="true" />
+                <label class="field"><span>@T("products.min_stock")</span><input class="input" inputmode="decimal" value="@Fmt.Qty(minStock)" @onchange="e => minStock = Fmt.ParseDecimal(e.Value?.ToString()) ?? 0m" /></label>
+                <label class="check"><input type="checkbox" @bind="trackExpiry" /> @T("products.track_expiry")</label>
+                <label class="check"><input type="checkbox" @bind="isActive" /> @T("common.active")</label>
+            </fieldset>
+            @if (Can("ProductsManage"))
+            {
+                <div class="sticky-actions">
+                    <button type="submit" class="btn primary block" disabled="@(Busy || string.IsNullOrWhiteSpace(name) || salePrice is null)">@T("common.save")</button>
+                </div>
+            }
+        </form>
+
+        @if (history.Count > 0)
+        {
+            <section class="card">
+                <h2>@T("products.price_history")</h2>
+                @foreach (var h in history)
+                {
+                    <div class="row small">
+                        <span class="grow">@Fmt.DateTime(h.ChangedAt) · @T("products.price_kind." + h.Kind) · @h.ChangedByName</span>
+                        <span class="num">@Fmt.Amount(h.OldPrice) → @Fmt.Amount(h.NewPrice)</span>
+                    </div>
+                }
+            </section>
+        }
+        @if (movements.Count > 0)
+        {
+            <section class="card">
+                <h2>@T("inv.movements")</h2>
+                @foreach (var m in movements)
+                {
+                    <div class="row small">
+                        <span class="grow">@Fmt.DateTime(m.CreatedAt) · @T("inv.mv." + m.Type)</span>
+                        <span class="num @(m.QuantityDelta < 0 ? "debt" : "advance")">@(m.QuantityDelta > 0 ? "+" : "")@Fmt.Qty(m.QuantityDelta)</span>
+                    </div>
+                }
+            </section>
+        }
+    }
+</div>
+
+@code {
+    private static readonly string[] Units = ["pcs", "kg", "g", "l", "m", "pack", "box"];
+
+    [Parameter] public Guid? Id { get; set; }
+
+    private ProductDto? product;
+    private List<CategoryDto> categories = [];
+    private List<PriceHistoryDto> history = [];
+    private List<MovementDto> movements = [];
+    private string? name, sku, barcode, newCategory;
+    private string unit = "pcs";
+    private Guid? categoryId;
+    private decimal? salePrice, purchasePrice;
+    private decimal minStock;
+    private bool trackExpiry, isActive = true;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadAsync(async () =>
+        {
+            categories = (await Api.GetAsync<IReadOnlyList<CategoryDto>>("catalog/categories")).Where(c => c.IsActive).ToList();
+            if (Id is { } id)
+            {
+                product = await Api.GetAsync<ProductDto>($"catalog/products/{id}");
+                Fill(product);
+                history = (await Api.GetAsync<IReadOnlyList<PriceHistoryDto>>($"catalog/products/{id}/price-history")).ToList();
+                if (HasFeature("Inventory") && Can("StockView"))
+                {
+                    movements = (await Api.GetAsync<PagedResult<MovementDto>>($"inventory/movements?productId={id}&pageSize=20")).Items.ToList();
+                }
+            }
+        });
+    }
+
+    private void Fill(ProductDto p)
+    {
+        name = p.Name;
+        sku = p.Sku;
+        barcode = p.Barcode;
+        unit = p.Unit;
+        categoryId = p.CategoryId;
+        salePrice = p.SalePrice;
+        purchasePrice = p.LastPurchasePrice;
+        minStock = p.MinStock;
+        trackExpiry = p.TrackExpiry;
+        isActive = p.IsActive;
+    }
+
+    private async Task AddCategoryAsync()
+    {
+        CategoryDto? created = null;
+        if (await RunAsync(async () => created = await Api.PostAsync<CategoryDto>("catalog/categories", new SaveCategoryRequest(newCategory!.Trim(), null, true))))
+        {
+            categories.Add(created!);
+            categoryId = created!.Id;
+            newCategory = null;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        var request = new SaveProductRequest(name!.Trim(), Blank(sku), Blank(barcode), unit, categoryId, salePrice!.Value, purchasePrice, minStock, trackExpiry, isActive);
+        ProductDto? saved = null;
+        var ok = await RunAsync(async () => saved = Id is { } id
+            ? await Api.PutAsync<ProductDto>($"catalog/products/{id}", request)
+            : await Api.PostAsync<ProductDto>("catalog/products", request), "common.saved");
+        if (ok)
+        {
+            Nav.NavigateTo(Id is null ? $"products/{saved!.Id}" : "products");
+        }
+    }
+
+    private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}

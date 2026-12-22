@@ -1,0 +1,134 @@
+@page "/products"
+@inherits AppPage
+
+<PageTitle>@T("nav.products")</PageTitle>
+<PageHeader Title="@T("nav.products")">
+    @if (HasFeature("Inventory") && Can("StockView")) { <a class="icon-btn" href="inventory" aria-label="@T("inv.title")">📦</a> }
+</PageHeader>
+<div class="content stack">
+    <input class="input search" type="search" placeholder="@T("products.search")" value="@search" @oninput="OnSearch" />
+    <div class="tabs" role="tablist">
+        <button type="button" role="tab" class="@(lowOnly ? "" : "active")" @onclick="() => SetLow(false)">@T("common.all")</button>
+        <button type="button" role="tab" class="@(lowOnly ? "active" : "")" @onclick="() => SetLow(true)">@T("products.low_only")</button>
+    </div>
+    @if (categories.Count > 0)
+    {
+        <select class="input" @bind="categoryId" @bind:after="ReloadAsync" aria-label="@T("products.category")">
+            <option value="">@T("products.all_categories")</option>
+            @foreach (var c in categories) { <option value="@c.Id">@c.Name</option> }
+        </select>
+    }
+    <ErrorBanner Message="@Error" />
+    @if (!Loaded)
+    {
+        <Loading />
+    }
+    else if (items.Count == 0)
+    {
+        <EmptyState Icon="📦" Text="@T("common.empty")">
+            @if (Can("ProductsManage")) { <a class="btn primary" href="products/new">@T("products.new")</a> }
+        </EmptyState>
+    }
+    else
+    {
+        <div class="list">
+            @foreach (var p in items)
+            {
+                <a class="list-item" href="products/@p.Id">
+                    <span class="grow" style="min-width:0">
+                        <span class="ellipsis" style="display:block">@p.Name @if (!p.IsActive) { <span class="chip">@T("common.archived")</span> }</span>
+                        <small class="muted">@(p.Sku ?? p.Barcode ?? "") @(p.CategoryName is null ? "" : "· " + p.CategoryName)</small>
+                    </span>
+                    <span class="right">
+                        <span class="num">@Money(p.SalePrice)</span>
+                        <small class="@(p.OnHand <= p.MinStock ? "debt" : "muted")" style="display:block">@Fmt.Qty(p.OnHand) @T("unit." + p.Unit)</small>
+                    </span>
+                </a>
+            }
+        </div>
+        <Pager Page="page" PageSize="50" Total="total" OnMore="MoreAsync" />
+    }
+</div>
+@if (Can("ProductsManage"))
+{
+    <a class="fab" href="products/new" aria-label="@T("products.new")">＋</a>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "low")] public int? Low { get; set; }
+
+    private readonly List<ProductDto> items = [];
+    private List<CategoryDto> categories = [];
+    private Guid? categoryId;
+    private string search = "";
+    private bool lowOnly;
+    private int page = 1;
+    private int total;
+    private CancellationTokenSource? debounce;
+
+    protected override async Task OnInitializedAsync()
+    {
+        lowOnly = Low == 1;
+        try
+        {
+            categories = (await Api.GetAsync<IReadOnlyList<CategoryDto>>("catalog/categories")).Where(c => c.IsActive).ToList();
+        }
+        catch (ApiException)
+        {
+            // Categories are optional for the list.
+        }
+
+        await ReloadAsync();
+    }
+
+    private async Task OnSearch(ChangeEventArgs e)
+    {
+        search = e.Value?.ToString() ?? "";
+        debounce?.Cancel();
+        debounce = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(350, debounce.Token);
+            await ReloadAsync();
+        }
+        catch (TaskCanceledException)
+        {
+        }
+    }
+
+    private Task SetLow(bool value)
+    {
+        lowOnly = value;
+        return ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        page = 1;
+        items.Clear();
+        Loaded = false;
+        await LoadAsync(FetchAsync);
+    }
+
+    private async Task MoreAsync()
+    {
+        page++;
+        await LoadAsync(FetchAsync);
+    }
+
+    private async Task FetchAsync()
+    {
+        var url = $"catalog/products?page={page}&pageSize=50&search={Q(search.Trim())}";
+        if (lowOnly) url += "&lowOnly=true";
+        if (categoryId is { } c) url += $"&categoryId={c}";
+        var result = await Api.GetAsync<PagedResult<ProductDto>>(url);
+        items.AddRange(result.Items);
+        total = result.Total;
+    }
+
+    public override void Dispose()
+    {
+        debounce?.Cancel();
+        base.Dispose();
+    }
+}

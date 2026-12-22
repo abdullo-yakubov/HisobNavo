@@ -1,0 +1,90 @@
+@page "/sync"
+@inherits AppPage
+
+<PageTitle>@T("sync.title")</PageTitle>
+<PageHeader Title="@T("sync.title")" Back="more" />
+<div class="content stack">
+    <div class="alert @(Network.IsOnline ? "info" : "warn") small">
+        @(Network.IsOnline ? T("sync.online") : T("sync.offline"))
+        · @T("sync.pending"): @Queue.PendingCount · @T("sync.attention"): @Queue.AttentionCount
+    </div>
+    <ErrorBanner Message="@Error" />
+    <div class="btn-row">
+        <button type="button" class="btn primary grow" disabled="@(Busy || !Network.IsOnline || Queue.PendingCount == 0)" @onclick="FlushAsync">↻ @T("sync.now")</button>
+        <button type="button" class="btn secondary grow" disabled="@(Busy || !Queue.Items.Any(i => i.Status == QueueStatus.Synced))" @onclick="ClearAsync">🧹 @T("sync.clear_synced")</button>
+    </div>
+
+    @if (Queue.Items.Count == 0)
+    {
+        <EmptyState Icon="✅" Text="@T("sync.empty")" />
+    }
+    else
+    {
+        <div class="list">
+            @foreach (var c in Queue.Items.OrderByDescending(i => i.ClientCreatedAt))
+            {
+                <div class="list-item">
+                    <span class="grow" style="min-width:0">
+                        <span class="ellipsis" style="display:block">@c.Label</span>
+                        <small class="muted" style="display:block">@Fmt.DateTime(c.ClientCreatedAt) · @T("sync.type." + c.Type)</small>
+                        @if (c.ErrorCode is not null) { <small class="debt" style="display:block">@UiTexts.Error(Auth.Language, c.ErrorCode)</small> }
+                    </span>
+                    @if (c.Amount is { } a) { <span class="num">@Fmt.Amount(a)</span> }
+                    <StatusChip Value="@c.Status" Prefix="sync.status." />
+                    @if (c.Status == QueueStatus.Conflict && IsConfirmable(c.ErrorCode))
+                    {
+                        <button type="button" class="btn primary small" disabled="@Busy" @onclick="() => RunAsync(() => Queue.ConfirmAndRetryAsync(c.ClientCommandId))">@T("common.confirm")</button>
+                    }
+                    @if (c.Status is QueueStatus.Failed or QueueStatus.Conflict)
+                    {
+                        <button type="button" class="btn ghost small" disabled="@Busy" aria-label="@T("common.retry")" @onclick="() => RunAsync(() => Queue.RetryAsync(c.ClientCommandId))">↻</button>
+                        <button type="button" class="btn ghost small" disabled="@Busy" aria-label="@T("common.delete")" @onclick="() => removeTarget = c">🗑</button>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+<ConfirmDialog Visible="removeTarget is not null" Title="@T("common.delete")" Message="@T("sync.remove_confirm")" Danger="true"
+               OnCancel="() => removeTarget = null" OnConfirm="RemoveAsync" />
+
+@code {
+    private QueuedCommand? removeTarget;
+
+    private static bool IsConfirmable(string? code) => code is "limit_exceeded_needs_confirm" or "overpayment_needs_confirm" or "insufficient_stock";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Queue.Changed += OnQueueChanged;
+        await Queue.LoadAsync();
+    }
+
+    private void OnQueueChanged() => InvokeAsync(StateHasChanged);
+
+    private async Task FlushAsync()
+    {
+        var sent = 0;
+        if (await RunAsync(async () => sent = await Queue.FlushAsync()))
+        {
+            Toast.Show(T("sync.done") + ": " + sent);
+        }
+    }
+
+    private Task ClearAsync() => RunAsync(Queue.ClearSyncedAsync);
+
+    private async Task RemoveAsync()
+    {
+        if (removeTarget is { } c)
+        {
+            removeTarget = null;
+            await RunAsync(() => Queue.RemoveAsync(c.ClientCommandId));
+        }
+    }
+
+    public override void Dispose()
+    {
+        Queue.Changed -= OnQueueChanged;
+        base.Dispose();
+    }
+}

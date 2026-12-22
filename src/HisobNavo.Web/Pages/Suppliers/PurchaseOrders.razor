@@ -1,0 +1,80 @@
+@page "/purchase-orders"
+@inherits AppPage
+
+<PageTitle>@T("po.title")</PageTitle>
+<PageHeader Title="@T("po.title")" Back="suppliers" />
+<div class="content stack">
+    <div class="tabs" role="tablist" style="overflow-x:auto">
+        @foreach (var s in Statuses)
+        {
+            <button type="button" role="tab" class="@(status == s ? "active" : "")" @onclick="() => SetStatusAsync(s)">@(s == "" ? T("common.all") : T("po.status." + s))</button>
+        }
+    </div>
+    <ErrorBanner Message="@Error" />
+    @if (!Loaded)
+    {
+        <Loading />
+    }
+    else if (items.Count == 0)
+    {
+        <EmptyState Icon="📋" Text="@T("common.empty")" />
+    }
+    else
+    {
+        <div class="list">
+            @foreach (var o in items)
+            {
+                <a class="list-item" href="purchase-orders/@o.Id">
+                    <span class="grow" style="min-width:0">
+                        <span style="display:block">№ @o.Number · @o.SupplierName @if (o.CreatedByAssistant) { <span class="chip info">AI</span> }</span>
+                        <small class="muted">@Fmt.Date(o.CreatedAt) @(o.ExpectedDate is { } d ? "→ " + Fmt.Date(d) : "")</small>
+                    </span>
+                    <span class="right"><span class="num">@Money(o.Total)</span><StatusChip Value="@o.Status" Prefix="po.status." /></span>
+                </a>
+            }
+        </div>
+        <Pager Page="page" PageSize="50" Total="total" OnMore="MoreAsync" />
+    }
+</div>
+@if (Can("PurchasesManage"))
+{
+    <a class="fab" href="purchase-orders/new" aria-label="@T("po.new")">＋</a>
+}
+
+@code {
+    private static readonly string[] Statuses = ["", "Draft", "Confirmed", "PartiallyReceived", "Received", "Cancelled"];
+
+    private readonly List<PurchaseOrderDto> items = [];
+    private string status = "";
+    private int page = 1;
+    private int total;
+
+    protected override Task OnInitializedAsync() => ReloadAsync();
+
+    private Task SetStatusAsync(string value)
+    {
+        status = value;
+        return ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        page = 1;
+        items.Clear();
+        Loaded = false;
+        await LoadAsync(FetchAsync);
+    }
+
+    private async Task MoreAsync()
+    {
+        page++;
+        await LoadAsync(FetchAsync);
+    }
+
+    private async Task FetchAsync()
+    {
+        var result = await Api.GetAsync<PagedResult<PurchaseOrderDto>>($"purchase-orders?page={page}&pageSize=50{(status == "" ? "" : "&status=" + status)}");
+        items.AddRange(result.Items);
+        total = result.Total;
+    }
+}

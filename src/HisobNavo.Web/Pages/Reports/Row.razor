@@ -1,0 +1,12 @@
+@inject AuthState Auth
+<div class="row @(Strong ? "" : "small")">
+    <span class="grow">@if (Strong) { <strong>@Label</strong> } else { @Label }</span>
+    <span class="num @(Value < 0 ? "debt" : "")">@(Missing ? "—" : Strong ? Auth.Money(Value) : Fmt.Amount(Value))</span>
+</div>
+
+@code {
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public decimal Value { get; set; }
+    [Parameter] public bool Strong { get; set; }
+    [Parameter] public bool Missing { get; set; }
+}

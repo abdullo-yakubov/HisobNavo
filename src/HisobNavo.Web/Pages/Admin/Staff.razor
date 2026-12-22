@@ -1,0 +1,135 @@
+@page "/staff"
+@inherits AppPage
+
+<PageTitle>@T("staff.title")</PageTitle>
+<PageHeader Title="@T("staff.title")" Back="more" />
+<div class="content stack">
+    <ErrorBanner Message="@Error" />
+    @if (!Loaded)
+    {
+        <Loading />
+    }
+    else if (members.Count == 0)
+    {
+        <EmptyState Icon="👥" Text="@T("common.empty")" />
+    }
+    else
+    {
+        <div class="list">
+            @foreach (var m in members)
+            {
+                <button type="button" class="list-item" disabled="@(m.Role == "Owner" || m.UserId == Auth.Me?.UserId)" @onclick="() => Edit(m)">
+                    <span class="avatar">@Fmt.Initials(m.FullName)</span>
+                    <span class="grow" style="min-width:0">
+                        <span class="ellipsis" style="display:block">@m.FullName</span>
+                        <small class="muted">@m.Phone · @T("role." + m.Role) @(m.LastSeenAt is { } s ? "· " + Fmt.DateTime(s) : "")</small>
+                    </span>
+                    @if (!m.IsActive) { <span class="chip bad">@T("common.inactive")</span> }
+                </button>
+            }
+        </div>
+    }
+</div>
+<button type="button" class="fab" aria-label="@T("staff.invite")" @onclick="OpenInvite">＋</button>
+
+<Modal Visible="formOpen" Title="@(editing is null ? T("staff.invite") : editing.FullName)" OnClose="() => formOpen = false">
+    <form class="stack" @onsubmit="SaveAsync">
+        @if (editing is null)
+        {
+            <label class="field"><span>@T("common.name") *</span><input class="input" @bind="fullName" maxlength="120" required /></label>
+            <label class="field"><span>@T("common.phone") *</span><input class="input" type="tel" inputmode="tel" placeholder="+992" @bind="phone" required /></label>
+            <label class="field"><span>@T("staff.temp_password")</span><input class="input" type="text" autocomplete="off" minlength="8" @bind="tempPassword" />
+                <small class="muted">@T("staff.temp_password_hint")</small></label>
+        }
+        <label class="field"><span>@T("staff.role")</span>
+            <select class="input" @bind="role">
+                @foreach (var r in Roles) { <option value="@r">@T("role." + r)</option> }
+            </select>
+        </label>
+        <small class="muted">@T("role.hint." + role)</small>
+        @if (branches.Count > 1)
+        {
+            <fieldset class="stack">
+                <legend class="small muted">@T("staff.branches")</legend>
+                @foreach (var b in branches)
+                {
+                    <label class="check"><input type="checkbox" checked="@selectedBranches.Contains(b.Id)" @onchange="e => Toggle(b.Id, e.Value is true)" /> @b.Name</label>
+                }
+            </fieldset>
+        }
+        @if (editing is not null)
+        {
+            <label class="check"><input type="checkbox" @bind="isActive" /> @T("common.active")</label>
+        }
+        <button type="submit" class="btn primary block" disabled="@(Busy || !Valid)">@T("common.save")</button>
+    </form>
+</Modal>
+
+@code {
+    private static readonly string[] Roles = ["Manager", "Seller", "Stockkeeper", "Accountant"];
+    private List<MemberDto> members = [];
+    private List<BranchDto> branches = [];
+    private bool formOpen, isActive = true;
+    private MemberDto? editing;
+    private string fullName = "", phone = "", role = "Seller";
+    private string? tempPassword;
+    private HashSet<Guid> selectedBranches = [];
+
+    private bool Valid => editing is not null || (fullName.Trim().Length > 1 && phone.Trim().Length >= 9 && (string.IsNullOrEmpty(tempPassword) || tempPassword.Length >= 8));
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync(async () =>
+        {
+            members = await Api.GetAsync<List<MemberDto>>("shop/members");
+            branches = (await Api.GetAsync<List<BranchDto>>("shop/branches")).Where(b => b.IsActive).ToList();
+        });
+    }
+
+    private void OpenInvite()
+    {
+        editing = null;
+        fullName = phone = "";
+        tempPassword = null;
+        role = "Seller";
+        selectedBranches = [];
+        formOpen = true;
+    }
+
+    private void Edit(MemberDto m)
+    {
+        editing = m;
+        role = m.Role;
+        isActive = m.IsActive;
+        selectedBranches = [.. m.BranchIds];
+        formOpen = true;
+    }
+
+    private void Toggle(Guid id, bool on)
+    {
+        if (on) selectedBranches.Add(id); else selectedBranches.Remove(id);
+    }
+
+    private async Task SaveAsync()
+    {
+        IReadOnlyList<Guid>? branchIds = selectedBranches.Count == 0 ? null : selectedBranches.ToList();
+        var ok = await RunAsync(async () =>
+        {
+            if (editing is null)
+            {
+                await Api.PostAsync<MemberDto>("shop/members",
+                    new InviteMemberRequest(phone.Trim(), fullName.Trim(), role, string.IsNullOrWhiteSpace(tempPassword) ? null : tempPassword, branchIds));
+            }
+            else
+            {
+                await Api.PutAsync($"shop/members/{editing.UserId}", new UpdateMemberRequest(role, isActive, branchIds));
+            }
+
+            members = await Api.GetAsync<List<MemberDto>>("shop/members");
+        }, "common.saved");
+        if (ok)
+        {
+            formOpen = false;
+        }
+    }
+}

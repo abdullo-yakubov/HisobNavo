@@ -1,0 +1,180 @@
+@page "/purchase-orders/new"
+@page "/purchase-orders/{Id:guid}"
+@inherits AppPage
+
+<PageTitle>@T("po.title")</PageTitle>
+<PageHeader Title="@(order is null ? T("po.new") : $"{T("po.title")} № {order.Number}")" Back="purchase-orders" />
+<div class="content stack">
+    <ErrorBanner Message="@Error" />
+    @if (!Loaded)
+    {
+        <Loading Rows="5" />
+    }
+    else
+    {
+        @if (order is not null)
+        {
+            <div class="row"><span class="grow">@T("common.status")</span><StatusChip Value="@order.Status" Prefix="po.status." /></div>
+            @if (order.CreatedByAssistant) { <div class="alert">@T("po.from_assistant")</div> }
+        }
+        <fieldset class="stack" disabled="@(!Editable)" style="border:0;padding:0;margin:0">
+            <label class="field"><span>@T("sup.title") *</span>
+                <select class="input" @bind="supplierId">
+                    <option value="">—</option>
+                    @foreach (var s in suppliers) { <option value="@s.Id">@s.Name</option> }
+                </select>
+            </label>
+            @if (warehouses.Count > 1)
+            {
+                <label class="field"><span>@T("common.warehouse")</span>
+                    <select class="input" @bind="warehouseId">
+                        @foreach (var w in warehouses) { <option value="@w.Id">@w.Name</option> }
+                    </select>
+                </label>
+            }
+            <label class="field"><span>@T("po.expected")</span><input class="input" type="date" @bind="expected" /></label>
+            @if (Editable) { <ProductPicker OnPick="AddLine" /> }
+            @foreach (var l in lines)
+            {
+                <div class="card stack">
+                    <div class="row"><strong class="grow ellipsis">@l.Name</strong>@if (Editable) { <button type="button" class="icon-btn" aria-label="@T("common.delete")" @onclick="() => lines.Remove(l)">✕</button> }</div>
+                    <div class="row">
+                        <label class="field grow"><span>@T("common.qty")</span><input class="input" inputmode="decimal" value="@Text(l.Quantity)" @onchange="e => l.Quantity = Fmt.ParseDecimal(e.Value?.ToString())" /></label>
+                        <label class="field grow"><span>@T("inv.unit_cost")</span><input class="input" inputmode="decimal" value="@Text(l.UnitCost)" @onchange="e => l.UnitCost = Fmt.ParseDecimal(e.Value?.ToString())" /></label>
+                    </div>
+                    @if (l.Received > 0) { <small class="muted">@T("po.received"): @Fmt.Qty(l.Received)</small> }
+                </div>
+            }
+            <label class="field"><span>@T("common.comment")</span><input class="input" @bind="note" maxlength="500" /></label>
+        </fieldset>
+        <div class="row"><strong class="grow">@T("common.total")</strong><strong class="num">@Money(lines.Sum(l => Math.Round((l.Quantity ?? 0) * (l.UnitCost ?? 0), 2, MidpointRounding.AwayFromZero)))</strong></div>
+
+        @if (Can("PurchasesManage"))
+        {
+            <div class="stack">
+                @if (Editable)
+                {
+                    <button type="button" class="btn primary block" disabled="@(Busy || !Valid)" @onclick="SaveAsync">@T("common.save")</button>
+                }
+                @if (order?.Status == "Draft")
+                {
+                    <button type="button" class="btn success block" disabled="@Busy" @onclick="ConfirmAsync">✔ @T("po.confirm")</button>
+                }
+                @if (order?.Status is "Confirmed" or "PartiallyReceived" && Can("StockManage"))
+                {
+                    <a class="btn secondary block" href="inventory?po=@order.Id">📥 @T("po.receive")</a>
+                }
+                @if (order?.Status is "Draft" or "Confirmed")
+                {
+                    <button type="button" class="btn ghost block" disabled="@Busy" @onclick="() => cancelOpen = true">@T("po.cancel")</button>
+                }
+            </div>
+        }
+    }
+</div>
+
+<ConfirmDialog Visible="cancelOpen" Title="@T("po.cancel")" Message="@T("common.confirm")" Danger="true" OnConfirm="CancelAsync" OnCancel="() => cancelOpen = false" />
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+    [SupplyParameterFromQuery(Name = "supplier")] public Guid? SupplierQuery { get; set; }
+
+    private sealed class Line
+    {
+        public Guid ProductId { get; init; }
+        public string Name { get; init; } = "";
+        public decimal? Quantity { get; set; }
+        public decimal? UnitCost { get; set; }
+        public decimal Received { get; init; }
+    }
+
+    private PurchaseOrderDto? order;
+    private List<SupplierDto> suppliers = [];
+    private List<WarehouseDto> warehouses = [];
+    private List<Line> lines = [];
+    private Guid? supplierId, warehouseId;
+    private DateOnly? expected;
+    private string? note;
+    private bool cancelOpen;
+
+    private bool Editable => Can("PurchasesManage") && (order is null || order.Status == "Draft");
+
+    private bool Valid => supplierId is not null && warehouseId is not null && lines.Count > 0 && lines.All(l => l.Quantity > 0 && l.UnitCost >= 0);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadAsync(async () =>
+        {
+            suppliers = (await Api.GetAsync<PagedResult<SupplierDto>>("suppliers?pageSize=500")).Items.ToList();
+            warehouses = (await Api.GetAsync<List<WarehouseDto>>("shop/warehouses")).Where(w => w.IsActive).ToList();
+            warehouseId = warehouses.FirstOrDefault(w => w.IsDefault)?.Id ?? warehouses.FirstOrDefault()?.Id;
+            supplierId = SupplierQuery;
+            if (Id is { } id)
+            {
+                Fill(await Api.GetAsync<PurchaseOrderDto>($"purchase-orders/{id}"));
+            }
+        });
+    }
+
+    private void Fill(PurchaseOrderDto dto)
+    {
+        order = dto;
+        supplierId = dto.SupplierId;
+        warehouseId = dto.WarehouseId;
+        expected = dto.ExpectedDate;
+        note = dto.Note;
+        lines = dto.Lines.Select(l => new Line { ProductId = l.ProductId, Name = l.ProductName ?? "—", Quantity = l.Quantity, UnitCost = l.UnitCost, Received = l.ReceivedQuantity }).ToList();
+    }
+
+    private void AddLine(ProductDto p)
+    {
+        if (lines.Any(l => l.ProductId == p.Id))
+        {
+            return;
+        }
+
+        var suggested = Math.Max(p.MinStock * 2 - p.OnHand, 1);
+        lines.Add(new Line { ProductId = p.Id, Name = p.Name, Quantity = suggested, UnitCost = p.LastPurchasePrice });
+    }
+
+    private static string Text(decimal? value) => value is { } v ? Fmt.Qty(v) : "";
+
+    private async Task SaveAsync()
+    {
+        var request = new SavePurchaseOrderRequest(supplierId!.Value, warehouseId!.Value, expected, string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
+            lines.Select(l => new PurchaseOrderLineRequest(l.ProductId, l.Quantity!.Value, l.UnitCost!.Value)).ToList());
+        PurchaseOrderDto? saved = null;
+        if (await RunAsync(async () => saved = order is null
+                ? await Api.PostAsync<PurchaseOrderDto>("purchase-orders", request)
+                : await Api.PutAsync<PurchaseOrderDto>($"purchase-orders/{order.Id}", request), "common.saved"))
+        {
+            if (order is null)
+            {
+                Nav.NavigateTo($"purchase-orders/{saved!.Id}", replace: true);
+            }
+            else
+            {
+                Fill(saved!);
+            }
+        }
+    }
+
+    private async Task ConfirmAsync()
+    {
+        PurchaseOrderDto? result = null;
+        if (await RunAsync(async () => result = await Api.PostAsync<PurchaseOrderDto>($"purchase-orders/{order!.Id}/confirm", null), "common.saved"))
+        {
+            Fill(result!);
+        }
+    }
+
+    private async Task CancelAsync()
+    {
+        cancelOpen = false;
+        PurchaseOrderDto? result = null;
+        if (await RunAsync(async () => result = await Api.PostAsync<PurchaseOrderDto>($"purchase-orders/{order!.Id}/cancel", null), "common.saved"))
+        {
+            Fill(result!);
+        }
+    }
+}

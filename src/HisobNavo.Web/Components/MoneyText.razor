@@ -1,0 +1,11 @@
+@inject AuthState Auth
+<span class="num @Css">@Auth.Money(Signed ? Math.Abs(Value) : Value)</span>
+
+@code {
+    [Parameter] public decimal Value { get; set; }
+    /// <summary>Colours customer balances: positive = debt, negative = advance.</summary>
+    [Parameter] public bool Balance { get; set; }
+    [Parameter] public bool Signed { get; set; }
+
+    private string Css => !Balance ? "" : Value > 0 ? "debt" : Value < 0 ? "advance" : "muted";
+}

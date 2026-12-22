@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\HisobNavo.Domain\HisobNavo.Domain.csproj" />
+    <ProjectReference Include="..\HisobNavo.Contracts\HisobNavo.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.Extensions.Identity.Core" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="HisobNavo.Domain.Tests" />
+  </ItemGroup>
+</Project>

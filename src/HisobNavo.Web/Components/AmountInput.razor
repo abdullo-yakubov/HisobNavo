@@ -1,0 +1,44 @@
+@inject AuthState Auth
+<label class="field">
+    <span>@Label</span>
+    <input class="input amount @(Invalid ? "invalid" : "")" inputmode="decimal" autocomplete="off"
+           placeholder="0,00" value="@text" @oninput="OnInput" aria-invalid="@Invalid" />
+    @if (Invalid)
+    {
+        <small class="debt">@Auth.T("err.amount_invalid")</small>
+    }
+    else if (Hint is not null)
+    {
+        <small class="muted">@Hint</small>
+    }
+</label>
+
+@code {
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public decimal? Value { get; set; }
+    [Parameter] public EventCallback<decimal?> ValueChanged { get; set; }
+    [Parameter] public string? Hint { get; set; }
+    /// <summary>When true, 0 is accepted (e.g. opening cash, prices, discounts).</summary>
+    [Parameter] public bool AllowZero { get; set; }
+
+    private string text = "";
+    private decimal? lastValue;
+
+    private bool Invalid => text.Length > 0 && (Value is null || (AllowZero ? Value < 0 || Value > Fmt.MaxAmount || decimal.Round(Value.Value, 2) != Value : !Fmt.IsValidAmount(Value)));
+
+    protected override void OnParametersSet()
+    {
+        if (Value != lastValue)
+        {
+            text = Value is null ? "" : Value.Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
+            lastValue = Value;
+        }
+    }
+
+    private async Task OnInput(ChangeEventArgs e)
+    {
+        text = e.Value?.ToString() ?? "";
+        lastValue = Fmt.ParseDecimal(text);
+        await ValueChanged.InvokeAsync(lastValue);
+    }
+}

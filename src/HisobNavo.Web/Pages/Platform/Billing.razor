@@ -1,0 +1,179 @@
+@page "/billing"
+@inherits AppPage
+
+<PageTitle>@T("bill.title")</PageTitle>
+<PageHeader Title="@T("bill.title")" Back="more" />
+<div class="content stack">
+    <ErrorBanner Message="@Error" />
+    @if (!Can("BillingManage"))
+    {
+        <div class="alert info">@T("bill.owner_only") — @T("bill.current"): <strong>@Auth.Me?.Plan</strong></div>
+    }
+    else if (billing is null)
+    {
+        <Loading />
+    }
+    else
+    {
+        <section class="card stack">
+            <div class="row">
+                <span class="grow">@T("bill.current")</span>
+                <strong>@billing.EffectivePlan</strong>
+                <StatusChip Value="@billing.Status" Prefix="bill.status." />
+            </div>
+            @if (billing.CurrentPeriodEnd is { } end) { <small class="muted">@T("bill.until") @Fmt.Date(end)</small> }
+            @if (billing.CurrentPlan != billing.EffectivePlan) { <small class="warn">@T("bill.downgraded_hint")</small> }
+            <div class="row small muted">
+                <span class="grow">@T("bill.usage")</span>
+                <span>👤 @billing.SellersUsed · 🏪 @billing.BranchesUsed · 📦 @billing.ProductsUsed</span>
+            </div>
+        </section>
+
+        @foreach (var p in billing.Plans)
+        {
+            var isCurrent = p.Code == billing.CurrentPlan;
+            <section class="card stack @(isCurrent ? "selected" : "")">
+                <div class="row">
+                    <h2 class="h3 grow">@p.Code</h2>
+                    <strong class="num">@(p.MonthlyPrice == 0 ? T("bill.free") : Money(p.MonthlyPrice) + " " + T("bill.per_month"))</strong>
+                </div>
+                <small class="muted">
+                    👤 @Limit(p.MaxSellers) · 🏪 @Limit(p.MaxBranches) · 📦 @Limit(p.MaxProducts)
+                </small>
+                <div style="display:flex;flex-wrap:wrap;gap:6px">
+                    @foreach (var f in p.Features) { <span class="chip">@T("feature." + f)</span> }
+                </div>
+                @if (!isCurrent)
+                {
+                    <button type="button" class="btn @(p.MonthlyPrice == 0 ? "secondary" : "primary") block" disabled="@(Busy || HasPending)" @onclick="() => Choose(p)">@T("bill.choose")</button>
+                }
+            </section>
+        }
+
+        @if (billing.Invoices.Count > 0)
+        {
+            <h2 class="h3">@T("bill.invoices")</h2>
+            <div class="list">
+                @foreach (var i in billing.Invoices)
+                {
+                    <div class="list-item">
+                        <span class="grow" style="min-width:0">
+                            <span style="display:block">№ @i.Number · @i.Plan</span>
+                            <small class="muted">@Fmt.Date(i.PeriodStart) — @Fmt.Date(i.PeriodEnd) @(i.PaidAt is { } pa ? "· ✓ " + Fmt.Date(pa) : "")</small>
+                        </span>
+                        <span class="num">@Money(i.Amount)</span>
+                        <StatusChip Value="@i.Status" Prefix="bill.status." />
+                        @if (i.Status == "Pending")
+                        {
+                            <button type="button" class="btn ghost small" disabled="@Busy" @onclick="() => CancelAsync(i.Id)" aria-label="@T("common.cancel")">✕</button>
+                        }
+                    </div>
+                }
+            </div>
+            @if (HasPending) { <div class="alert info small">@T("bill.pending_hint")</div> }
+        }
+    }
+
+    @if (Auth.Me?.IsPlatformAdmin == true)
+    {
+        <section class="card stack">
+            <h2 class="h3">@T("bill.admin")</h2>
+            @if (pending.Count == 0)
+            {
+                <small class="muted">@T("common.empty")</small>
+            }
+            @foreach (var i in pending)
+            {
+                <div class="row">
+                    <span class="grow">№ @i.Number · @i.Plan · @Money(i.Amount)</span>
+                    <button type="button" class="btn primary small" disabled="@Busy" @onclick="() => MarkPaidAsync(i.Id)">@T("bill.mark_paid")</button>
+                </div>
+            }
+        </section>
+    }
+</div>
+
+<Modal Visible="choice is not null" Title="@(choice?.Code ?? "")" OnClose="() => choice = null">
+    @if (choice is not null)
+    {
+        <form class="stack" @onsubmit="RequestAsync">
+            @if (choice.MonthlyPrice > 0)
+            {
+                <label class="field"><span>@T("bill.months")</span>
+                    <select class="input" @bind="months">
+                        @foreach (var m in MonthOptions) { <option value="@m">@m</option> }
+                    </select>
+                </label>
+                <div class="row"><span class="grow">@T("common.total")</span><strong class="num">@Money(choice.MonthlyPrice * months)</strong></div>
+                <small class="muted">@T("bill.invoice_hint")</small>
+            }
+            else
+            {
+                <p>@T("bill.free_hint")</p>
+            }
+            <button type="submit" class="btn primary block" disabled="@Busy">@T("common.confirm")</button>
+        </form>
+    }
+</Modal>
+
+@code {
+    private static readonly int[] MonthOptions = [1, 3, 6, 12];
+    private BillingDto? billing;
+    private List<InvoiceDto> pending = [];
+    private PlanDto? choice;
+    private int months = 1;
+
+    private bool HasPending => billing?.Invoices.Any(i => i.Status == "Pending") == true;
+
+    private string Limit(int? value) => value is { } v ? v.ToString() : T("bill.unlimited");
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            if (Can("BillingManage")) billing = await Api.GetAsync<BillingDto>("billing");
+            if (Auth.Me?.IsPlatformAdmin == true) pending = await Api.GetAsync<List<InvoiceDto>>("billing/admin/pending");
+        }
+        catch (ApiException ex)
+        {
+            Error = ErrorText(ex);
+        }
+    }
+
+    private void Choose(PlanDto p)
+    {
+        months = 1;
+        choice = p;
+    }
+
+    private async Task RequestAsync()
+    {
+        if (choice is null) return;
+        var plan = choice.Code;
+        if (await RunAsync(async () =>
+            {
+                billing = await Api.PostAsync<BillingDto>("billing/request", new RequestPlanRequest(plan, months));
+                await Auth.LoadMeAsync();
+            }, "common.saved"))
+        {
+            choice = null;
+        }
+    }
+
+    private Task CancelAsync(Guid id) => RunAsync(async () =>
+    {
+        await Api.PostAsync($"billing/invoices/{id}/cancel");
+        billing = await Api.GetAsync<BillingDto>("billing");
+    }, "common.saved");
+
+    private Task MarkPaidAsync(Guid id) => RunAsync(async () =>
+    {
+        await Api.PostAsync($"billing/admin/invoices/{id}/paid", new MarkInvoicePaidRequest(null));
+        pending = await Api.GetAsync<List<InvoiceDto>>("billing/admin/pending");
+        if (Can("BillingManage"))
+        {
+            billing = await Api.GetAsync<BillingDto>("billing");
+            await Auth.LoadMeAsync();
+        }
+    }, "common.saved");
+}

@@ -1,0 +1,65 @@
+@page "/onboarding"
+@inherits AppPage
+
+<PageTitle>@T("onb.title")</PageTitle>
+<PageHeader Title="@T("onb.title")" Back="more" />
+<div class="content stack">
+    <ErrorBanner Message="@Error" />
+    @if (data is null)
+    {
+        <Loading />
+    }
+    else
+    {
+        <section class="card stack">
+            <div class="row"><span class="grow">@T("onb.progress")</span><strong>@data.CompletedCount / @data.Steps.Count</strong></div>
+            <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="@data.Steps.Count" aria-valuenow="@data.CompletedCount">
+                <span style="width:@(Percent)%"></span>
+            </div>
+            @if (data.CompletedCount == data.Steps.Count) { <div class="alert info">🎉 @T("onb.done")</div> }
+        </section>
+        <div class="list">
+            @foreach (var s in data.Steps)
+            {
+                <a class="list-item" href="@Link(s.Key)">
+                    <span class="avatar @(s.Done ? "ok" : "")">@(s.Done ? "✓" : "•")</span>
+                    <span class="grow" style="min-width:0">
+                        <span style="display:block;@(s.Done ? "text-decoration:line-through" : "")">@T("onb." + s.Key)</span>
+                        <small class="muted">@T("onb." + s.Key + ".hint")</small>
+                    </span>
+                    <span class="muted">›</span>
+                </a>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private OnboardingDto? data;
+
+    private int Percent => data is null || data.Steps.Count == 0 ? 0 : data.CompletedCount * 100 / data.Steps.Count;
+
+    private static string Link(string key) => key switch
+    {
+        "shop_profile" => "settings",
+        "first_customer" => "debts/new",
+        "first_operation" => "debts",
+        "first_product" => "products/new",
+        "invite_member" => "staff",
+        "telegram_link" => "debts",
+        "deduction_rule" => "payment-methods",
+        _ => "",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            data = await Api.GetAsync<OnboardingDto>("shop/onboarding");
+        }
+        catch (ApiException ex)
+        {
+            Error = ErrorText(ex);
+        }
+    }
+}

@@ -1,0 +1,32 @@
+@page "/login"
+@inherits AppPage
+
+<PageTitle>HisobNavo</PageTitle>
+<div class="auth-card stack">
+    <div class="brand">HisobNavo</div>
+    <p class="muted">@T("auth.tagline")</p>
+    <LanguagePicker />
+    <h1>@T("auth.login")</h1>
+    <ErrorBanner Message="@Error" />
+    <form class="stack" @onsubmit="SubmitAsync">
+        <label class="field"><span>@T("common.phone")</span>
+            <input class="input" type="tel" inputmode="tel" autocomplete="username" placeholder="+992 90 000 00 00" @bind="phone" required />
+        </label>
+        <label class="field"><span>@T("auth.password")</span>
+            <input class="input" type="password" autocomplete="current-password" @bind="password" required />
+        </label>
+        <button class="btn primary block" type="submit" disabled="@Busy">@(Busy ? T("common.loading") : T("auth.login"))</button>
+    </form>
+    <a class="btn ghost block" href="register">@T("auth.no_account")</a>
+</div>
+
+@code {
+    private string phone = "";
+    private string password = "";
+
+    private Task SubmitAsync() => RunAsync(async () =>
+    {
+        await Auth.LoginAsync(phone.Trim(), password, null);
+        Nav.NavigateTo("");
+    });
+}

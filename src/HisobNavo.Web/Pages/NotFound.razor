@@ -1,0 +1,10 @@
+﻿@page "/not-found"
+@inject AuthState Auth
+
+<PageTitle>404</PageTitle>
+<div class="content stack" style="text-align:center;padding-top:15vh">
+    <div style="font-size:3rem" aria-hidden="true">🧭</div>
+    <h1 class="h2">404</h1>
+    <p class="muted">@Auth.T("notfound.title")</p>
+    <a class="btn primary block" href="">@Auth.T("nav.home")</a>
+</div>

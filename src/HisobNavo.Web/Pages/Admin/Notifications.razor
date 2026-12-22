@@ -1,0 +1,86 @@
+@page "/notifications"
+@inherits AppPage
+
+<PageTitle>@T("ntf.title")</PageTitle>
+<PageHeader Title="@T("ntf.title")" Back="more" />
+<div class="content stack">
+    <div class="tabs">
+        @foreach (var s in Statuses)
+        {
+            <button type="button" class="@(status == s ? "active" : "")" @onclick="() => SetStatus(s)">@T(s == "" ? "common.all" : "ntf.status." + s)</button>
+        }
+    </div>
+    <ErrorBanner Message="@Error" />
+    @if (!Loaded)
+    {
+        <Loading />
+    }
+    else if (items.Count == 0)
+    {
+        <EmptyState Icon="🔔" Text="@T("common.empty")" />
+    }
+    else
+    {
+        <div class="list">
+            @foreach (var n in items)
+            {
+                <div class="list-item">
+                    <span class="grow" style="min-width:0">
+                        <span style="display:block">@T("ntf.type." + n.Type) @if (n.CustomerId is { } cid) { <a href="debts/@cid">@n.CustomerName</a> }</span>
+                        <small class="muted" style="display:block">@Fmt.DateTime(n.CreatedAt) · @T("ntf.attempts"): @n.Attempts @(n.SentAt is { } s ? "· ✓ " + Fmt.DateTime(s) : "")</small>
+                        @if (!string.IsNullOrEmpty(n.LastError)) { <small class="debt ellipsis" style="display:block">@n.LastError</small> }
+                    </span>
+                    <StatusChip Value="@n.Status" Prefix="ntf.status." />
+                    @if (n.Status is "Failed" or "Dead")
+                    {
+                        <button type="button" class="btn ghost small" disabled="@Busy" @onclick="() => RetryAsync(n.Id)" aria-label="@T("common.retry")">↻</button>
+                    }
+                </div>
+            }
+        </div>
+        <Pager Page="page" PageSize="PageSize" Total="total" OnMore="MoreAsync" />
+    }
+</div>
+
+@code {
+    private const int PageSize = 50;
+    private static readonly string[] Statuses = ["", "Pending", "Sent", "Failed", "Dead"];
+    private readonly List<NotificationDto> items = [];
+    private string status = "";
+    private int page = 1, total;
+
+    protected override Task OnInitializedAsync() => ReloadAsync();
+
+    private Task SetStatus(string s)
+    {
+        status = s;
+        return ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        page = 1;
+        items.Clear();
+        Loaded = false;
+        await LoadAsync(FetchAsync);
+    }
+
+    private async Task MoreAsync()
+    {
+        page++;
+        await LoadAsync(FetchAsync);
+    }
+
+    private async Task FetchAsync()
+    {
+        var result = await Api.GetAsync<PagedResult<NotificationDto>>($"notifications?status={Q(status)}&page={page}&pageSize={PageSize}");
+        items.AddRange(result.Items);
+        total = result.Total;
+    }
+
+    private Task RetryAsync(Guid id) => RunAsync(async () =>
+    {
+        await Api.PostAsync($"notifications/{id}/retry");
+        await ReloadAsync();
+    }, "common.saved");
+}

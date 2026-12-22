@@ -1,0 +1,123 @@
+@page "/debts/new"
+@page "/debts/{Id:guid}/edit"
+@inherits AppPage
+
+<PageTitle>@Title</PageTitle>
+<PageHeader Title="@Title" Back="@(Id is null ? "debts" : $"debts/{Id}")" />
+<div class="content stack">
+    <ErrorBanner Message="@Error" />
+    @if (Id is not null && !Loaded)
+    {
+        <Loading />
+    }
+    else
+    {
+        <form class="stack" @onsubmit="SaveAsync">
+            <label class="field"><span>@T("common.name") *</span>
+                <input class="input" @bind="name" required maxlength="200" autocomplete="off" />
+            </label>
+            <label class="field"><span>@T("common.phone")</span>
+                <input class="input" type="tel" inputmode="tel" @bind="phone" placeholder="+992" />
+            </label>
+            <AmountInput Label="@T("debts.limit")" @bind-Value="debtLimit" AllowZero="true" Hint="@T("debts.limit_hint")" />
+            @if (Id is null)
+            {
+                <AmountInput Label="@T("debts.opening_balance")" @bind-Value="openingBalance" AllowZero="true" />
+            }
+            <label class="field"><span>@T("common.comment")</span>
+                <textarea class="input" rows="2" @bind="note" maxlength="500"></textarea>
+            </label>
+            <label class="field"><span>@T("common.language")</span>
+                <select class="input" @bind="language">
+                    <option value="tg">Тоҷикӣ</option>
+                    <option value="ru">Русский</option>
+                    <option value="uz">O'zbek</option>
+                    <option value="en">English</option>
+                </select>
+            </label>
+            <label class="check"><input type="checkbox" @bind="consent" /> @T("debts.consent")</label>
+            <div class="sticky-actions">
+                <button class="btn primary block" type="submit" disabled="@Busy">@T("common.save")</button>
+            </div>
+        </form>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+
+    private string name = "";
+    private string? phone;
+    private decimal? debtLimit;
+    private decimal? openingBalance;
+    private string? note;
+    private string language = "tg";
+    private bool consent;
+    private readonly Guid idempotencyKey = Guid.NewGuid();
+
+    private string Title => Id is null ? T("debts.new_customer") : T("debts.edit_customer");
+
+    protected override async Task OnInitializedAsync()
+    {
+        language = Auth.Language;
+        if (Id is { } id)
+        {
+            await LoadAsync(async () =>
+            {
+                var c = await Api.GetAsync<CustomerDto>($"customers/{id}");
+                (name, phone, debtLimit, note, language, consent) = (c.Name, c.Phone, c.DebtLimit, c.Note, c.Language, c.NotificationsConsent);
+            });
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            Error = UiTexts.Error(Auth.Language, "name_required");
+            return;
+        }
+
+        var request = new SaveCustomerRequest(name.Trim(), string.IsNullOrWhiteSpace(phone) ? null : phone.Trim(), debtLimit,
+            string.IsNullOrWhiteSpace(note) ? null : note.Trim(), consent, language, Id is null && openingBalance > 0 ? openingBalance : null);
+
+        if (Id is { } id)
+        {
+            if (await RunAsync(() => Api.PutAsync<CustomerDto>($"customers/{id}", request), "common.saved"))
+            {
+                Nav.NavigateTo($"debts/{id}");
+            }
+
+            return;
+        }
+
+        CustomerDto? created = null;
+        var ok = await RunAsync(async () =>
+        {
+            try
+            {
+                created = await Api.PostAsync<CustomerDto>("customers", request, idempotencyKey);
+            }
+            catch (ApiException ex) when (ex.IsNetwork && HasFeature("Offline"))
+            {
+                await Queue.EnqueueAsync(SyncCommandTypes.CreateCustomer, request, request.Name, request.OpeningBalance, idempotencyKey);
+            }
+        });
+
+        if (!ok)
+        {
+            return;
+        }
+
+        if (created is not null)
+        {
+            Toast.Ok(T("common.saved"));
+            Nav.NavigateTo($"debts/{created.Id}");
+        }
+        else
+        {
+            Toast.Show(T("debts.operation_queued"));
+            Nav.NavigateTo("debts");
+        }
+    }
+}

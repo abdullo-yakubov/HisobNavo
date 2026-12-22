@@ -1,0 +1,90 @@
+@page "/sales"
+@inherits AppPage
+
+<PageTitle>@T("sales.title")</PageTitle>
+<PageHeader Title="@T("sales.title")">
+    @if (Can("ShiftOperate")) { <a class="icon-btn" href="shifts" aria-label="@T("shift.title")">⏱</a> }
+</PageHeader>
+<div class="content stack">
+    @if (Can("SalesCreate") && HasFeature("Pos"))
+    {
+        <a class="btn primary block" href="pos">🛒 @T("pos.title")</a>
+    }
+    <div class="row wrap">
+        <label class="field grow"><span>@T("common.from")</span><input class="input" type="date" @bind="from" /></label>
+        <label class="field grow"><span>@T("common.to")</span><input class="input" type="date" @bind="to" /></label>
+    </div>
+    <input class="input search" type="search" placeholder="@T("common.search")" @bind="search" @bind:event="onchange" @bind:after="ReloadAsync" />
+    <button type="button" class="btn ghost" @onclick="ReloadAsync">@T("common.apply")</button>
+    <ErrorBanner Message="@Error" />
+    @if (!Loaded)
+    {
+        <Loading />
+    }
+    else if (items.Count == 0)
+    {
+        <EmptyState Icon="🧾" Text="@T("common.empty")" />
+    }
+    else
+    {
+        <div class="row small muted"><span class="grow">@T("common.total"): @total</span><span class="num">@Money(items.Sum(i => i.Total - i.ReturnedTotal))</span></div>
+        <div class="list">
+            @foreach (var s in items)
+            {
+                <a class="list-item" href="sales/@s.Id">
+                    <span class="grow" style="min-width:0">
+                        <span style="display:block">№ @s.Number <StatusChip Value="@s.Status" Prefix="sales.status." /></span>
+                        <small class="muted">@Fmt.DateTime(s.CreatedAt) · @(s.CustomerName ?? "—") · @s.CreatedByName</small>
+                    </span>
+                    <span class="right">
+                        <span class="num">@Money(s.Total)</span>
+                        @if (s.ReturnedTotal > 0) { <small class="debt" style="display:block">−@Money(s.ReturnedTotal)</small> }
+                    </span>
+                </a>
+            }
+        </div>
+        <Pager Page="page" PageSize="50" Total="total" OnMore="MoreAsync" />
+    }
+</div>
+
+@code {
+    private readonly List<SaleListItem> items = [];
+    private DateTime? from = DateTime.Today;
+    private DateTime? to = DateTime.Today;
+    private string search = "";
+    private int page = 1;
+    private int total;
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        var today = Fmt.Today().ToDateTime(TimeOnly.MinValue);
+        from = to = today;
+    }
+
+    protected override Task OnInitializedAsync() => ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        page = 1;
+        items.Clear();
+        Loaded = false;
+        await LoadAsync(FetchAsync);
+    }
+
+    private async Task MoreAsync()
+    {
+        page++;
+        await LoadAsync(FetchAsync);
+    }
+
+    private async Task FetchAsync()
+    {
+        var url = $"sales?page={page}&pageSize=50&search={Q(search.Trim())}";
+        if (from is { } f) url += $"&from={Fmt.Iso(DateOnly.FromDateTime(f))}";
+        if (to is { } t) url += $"&to={Fmt.Iso(DateOnly.FromDateTime(t))}";
+        var result = await Api.GetAsync<PagedResult<SaleListItem>>(url);
+        items.AddRange(result.Items);
+        total = result.Total;
+    }
+}
