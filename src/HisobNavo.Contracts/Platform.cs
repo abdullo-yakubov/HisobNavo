@@ -53,3 +53,18 @@ public static class SyncCommandTypes
     public const string CreateCustomer = "customer.create";
     public const string CreateExpense = "expense.create";
 }
+
+public sealed record CreateSupportTicketRequest(string Subject, string Message);
+
+public sealed record SupportReplyRequest(string Reply);
+
+/// <summary>Support ticket. ShopName is filled only for platform-admin listings.</summary>
+public sealed record SupportTicketDto(
+    Guid Id,
+    string Subject,
+    string Message,
+    string Status,
+    string? Reply,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? RepliedAt,
+    string? ShopName);

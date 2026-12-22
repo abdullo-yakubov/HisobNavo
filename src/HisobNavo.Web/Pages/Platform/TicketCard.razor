@@ -1,0 +1,23 @@
+@inject AuthState Auth
+
+<div class="card stack ticket">
+    <div class="row">
+        <strong class="grow ellipsis">@Ticket.Subject</strong>
+        <StatusChip Value="@Ticket.Status" Prefix="sp.status." />
+    </div>
+    <small class="muted">@(Ticket.ShopName is { } shop ? shop + " · " : "")@Fmt.DateTime(Ticket.CreatedAt)</small>
+    <p class="help-body">@Ticket.Message</p>
+    @if (Ticket.Reply is { } r)
+    {
+        <div class="alert info small">
+            <strong>@Auth.T("sp.reply")@(Ticket.RepliedAt is { } at ? " · " + Fmt.DateTime(at) : ""):</strong>
+            <span class="help-body">@r</span>
+        </div>
+    }
+    @if (ChildContent is not null) { <div class="row">@ChildContent</div> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public SupportTicketDto Ticket { get; set; } = default!;
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

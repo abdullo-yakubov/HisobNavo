@@ -127,6 +127,10 @@ public static class ErrorCodes
     public const string RateLimited = "rate_limited";
     public const string PhotoInvalid = "photo_invalid";
     public const string PhotoNotFound = "photo_not_found";
+    public const string SupportTicketNotFound = "support_ticket_not_found";
+    public const string SupportTicketClosed = "support_ticket_closed";
+    public const string SupportSubjectRequired = "support_subject_required";
+    public const string SupportMessageRequired = "support_message_required";
 }
 
 /// <summary>Money rules: TJS with two decimal places (dirams). Never use floating point.</summary>

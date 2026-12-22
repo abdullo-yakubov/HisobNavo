@@ -217,3 +217,11 @@ table.data td.num, table.data th.num { text-align: right; }
 fieldset { border: 1px solid var(--line, #e3e8f0); border-radius: 12px; padding: .5rem .75rem; margin: 0; }
 button.list-item { width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 button.list-item:disabled { cursor: default; opacity: 1; }
+
+/* Help center and support (V6) */
+.help-body { white-space: pre-line; margin: .25rem 0 0; }
+.help-article { display: block; }
+.help-article summary { cursor: pointer; list-style: none; display: flex; gap: .5rem; align-items: center; min-height: 2.5rem; }
+.help-article summary::-webkit-details-marker { display: none; }
+.help-article summary::after { content: "›"; margin-left: auto; transition: transform .15s; }
+.help-article[open] summary::after { transform: rotate(90deg); }

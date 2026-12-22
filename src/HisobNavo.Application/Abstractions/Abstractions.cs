@@ -47,6 +47,7 @@ public interface IAppDbContext
     DbSet<AuditLog> AuditLogs { get; }
     DbSet<Subscription> Subscriptions { get; }
     DbSet<Invoice> Invoices { get; }
+    DbSet<SupportTicket> SupportTickets { get; }
     DbSet<SyncCommand> SyncCommands { get; }
     DbSet<AssistantQuery> AssistantQueries { get; }
 

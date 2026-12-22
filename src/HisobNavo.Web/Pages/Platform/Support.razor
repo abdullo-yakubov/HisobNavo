@@ -1,0 +1,116 @@
+@page "/support"
+@inherits AppPage
+
+<PageTitle>@T("sp.title")</PageTitle>
+<PageHeader Title="@T("sp.title")" Back="more" />
+<div class="content stack">
+    <form class="card stack" @onsubmit="SendAsync">
+        <h2 class="h3">@T("sp.new")</h2>
+        <small class="muted">@T("sp.hint")</small>
+        <label class="field"><span>@T("sp.subject") *</span><input class="input" @bind="subject" maxlength="150" required /></label>
+        <label class="field"><span>@T("sp.message") *</span><textarea class="input" rows="4" @bind="message" maxlength="4000" required></textarea></label>
+        <button type="submit" class="btn primary block" disabled="@Busy">@T("sp.send")</button>
+    </form>
+    <ErrorBanner Message="@Error" />
+    @if (!Loaded)
+    {
+        <Loading />
+    }
+    else if (mine.Count == 0)
+    {
+        <EmptyState Icon="💬" Text="@T("common.empty")" />
+    }
+    else
+    {
+        <div class="list">
+            @foreach (var t in mine)
+            {
+                <TicketCard Ticket="t">
+                    @if (t.Status != "Closed")
+                    {
+                        <button type="button" class="btn ghost small" disabled="@Busy" @onclick="() => CloseAsync(t.Id, false)">@T("common.close")</button>
+                    }
+                </TicketCard>
+            }
+        </div>
+    }
+
+    @if (Auth.Me?.IsPlatformAdmin == true)
+    {
+        <section class="card stack">
+            <h2 class="h3">@T("sp.admin")</h2>
+            <label class="check"><input type="checkbox" @bind="showClosed" @bind:after="LoadAdminAsync" /> @T("sp.show_closed")</label>
+            @if (queue.Count == 0)
+            {
+                <small class="muted">@T("common.empty")</small>
+            }
+            @foreach (var t in queue)
+            {
+                <TicketCard Ticket="t">
+                    @if (t.Status != "Closed")
+                    {
+                        <button type="button" class="btn primary small" disabled="@Busy" @onclick="() => StartReply(t)">@T("sp.answer")</button>
+                        <button type="button" class="btn ghost small" disabled="@Busy" @onclick="() => CloseAsync(t.Id, true)">@T("common.close")</button>
+                    }
+                </TicketCard>
+            }
+        </section>
+    }
+</div>
+
+<Modal Visible="replyTo is not null" Title="@(replyTo?.Subject ?? "")" OnClose="() => replyTo = null">
+    @if (replyTo is not null)
+    {
+        <form class="stack" @onsubmit="ReplyAsync">
+            <p class="help-body small">@replyTo.Message</p>
+            <label class="field"><span>@T("sp.reply") *</span><textarea class="input" rows="4" @bind="reply" maxlength="4000" required></textarea></label>
+            <button type="submit" class="btn primary block" disabled="@Busy">@T("sp.send")</button>
+        </form>
+    }
+</Modal>
+
+@code {
+    private List<SupportTicketDto> mine = [];
+    private List<SupportTicketDto> queue = [];
+    private string subject = "", message = "", reply = "";
+    private bool showClosed;
+    private SupportTicketDto? replyTo;
+
+    protected override Task OnInitializedAsync() => LoadAsync(async () =>
+    {
+        mine = await Api.GetAsync<List<SupportTicketDto>>("support");
+        if (Auth.Me?.IsPlatformAdmin == true) queue = await FetchQueueAsync();
+    });
+
+    private Task<List<SupportTicketDto>> FetchQueueAsync() => Api.GetAsync<List<SupportTicketDto>>($"support/admin?includeClosed={showClosed}");
+
+    private Task LoadAdminAsync() => RunAsync(async () => queue = await FetchQueueAsync());
+
+    private Task SendAsync() => RunAsync(async () =>
+    {
+        await Api.PostAsync<SupportTicketDto>("support", new CreateSupportTicketRequest(subject, message));
+        subject = message = "";
+        mine = await Api.GetAsync<List<SupportTicketDto>>("support");
+    }, "sp.sent");
+
+    private void StartReply(SupportTicketDto t)
+    {
+        replyTo = t;
+        reply = "";
+    }
+
+    private Task ReplyAsync() => RunAsync(async () =>
+    {
+        await Api.PostAsync<SupportTicketDto>($"support/admin/{replyTo!.Id}/reply", new SupportReplyRequest(reply));
+        replyTo = null;
+        queue = await FetchQueueAsync();
+        mine = await Api.GetAsync<List<SupportTicketDto>>("support");
+    }, "common.saved");
+
+    private Task CloseAsync(Guid id, bool asAdmin) => RunAsync(async () =>
+    {
+        await Api.PostAsync(asAdmin ? $"support/admin/{id}/close" : $"support/{id}/close");
+        mine = await Api.GetAsync<List<SupportTicketDto>>("support");
+        if (Auth.Me?.IsPlatformAdmin == true) queue = await FetchQueueAsync();
+    }, "common.saved");
+}

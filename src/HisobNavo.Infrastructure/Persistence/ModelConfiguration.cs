@@ -176,6 +176,8 @@ internal static class ModelConfiguration
         Fk<TelegramLink, Customer>(b, nameof(TelegramLink.CustomerId));
         Fk<Notification, Customer>(b, nameof(Notification.CustomerId));
         Fk<SyncCommand, User>(b, nameof(SyncCommand.UserId));
+        Fk<SupportTicket, User>(b, nameof(SupportTicket.CreatedBy));
+        Fk<SupportTicket, User>(b, nameof(SupportTicket.RepliedBy));
     }
 
     private static void ConfigureIndexes(ModelBuilder b)
@@ -228,6 +230,11 @@ internal static class ModelConfiguration
         b.Entity<Notification>().HasIndex(x => new { x.Status, x.NextAttemptAt });
 
         b.Entity<AuditLog>().HasIndex(x => new { x.ShopId, x.CreatedAt });
+        b.Entity<SupportTicket>().HasIndex(x => new { x.ShopId, x.CreatedAt });
+        b.Entity<SupportTicket>().HasIndex(x => new { x.Status, x.CreatedAt });
+        b.Entity<SupportTicket>().Property(x => x.Subject).HasMaxLength(SupportTicket.SubjectMaxLength);
+        b.Entity<SupportTicket>().Property(x => x.Message).HasMaxLength(SupportTicket.MessageMaxLength);
+        b.Entity<SupportTicket>().Property(x => x.Reply).HasMaxLength(SupportTicket.MessageMaxLength);
         b.Entity<Subscription>().HasIndex(x => x.ShopId).IsUnique();
         b.Entity<SyncCommand>().HasIndex(x => new { x.ShopId, x.DeviceId, x.ClientCommandId }).IsUnique();
 

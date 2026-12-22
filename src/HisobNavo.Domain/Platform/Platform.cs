@@ -62,6 +62,9 @@ public static class AuditActions
     public const string InvoicePaid = "billing.invoice_paid";
     public const string ReconciliationMismatch = "reconciliation.mismatch";
     public const string AssistantPurchaseDraft = "assistant.purchase_draft";
+    public const string SupportTicketCreated = "support.ticket_created";
+    public const string SupportTicketReplied = "support.ticket_replied";
+    public const string SupportTicketClosed = "support.ticket_closed";
 }
 
 public enum PlanCode

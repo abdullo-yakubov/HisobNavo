@@ -6,6 +6,7 @@ using HisobNavo.Application.Assistant;
 using HisobNavo.Application.Billing;
 using HisobNavo.Application.Data;
 using HisobNavo.Application.Reports;
+using HisobNavo.Application.Support;
 using HisobNavo.Application.Sync;
 using HisobNavo.Contracts;
 using HisobNavo.Domain.Common;
@@ -69,6 +70,15 @@ public static class PlatformEndpoints
         var a = api.MapGroup("/assistant").WithTags("Assistant").RequireRateLimiting(RateLimits.Assistant);
         a.MapPost("/ask", async (AssistantAskRequest r, AssistantService s, CancellationToken ct) => TypedResults.Ok(await s.AskAsync(r, ct)));
         a.MapPost("/purchase-draft/confirm", async (ConfirmPurchaseDraftRequest r, AssistantService s, CancellationToken ct) => TypedResults.Ok(await s.ConfirmPurchaseDraftAsync(r, ct)));
+
+        var sp = api.MapGroup("/support").WithTags("Support");
+        sp.MapGet("/", async (SupportService s, CancellationToken ct) => TypedResults.Ok(await s.ListAsync(ct)));
+        sp.MapPost("/", async (CreateSupportTicketRequest r, SupportService s, CancellationToken ct) => TypedResults.Ok(await s.CreateAsync(r, ct)));
+        sp.MapPost("/{id:guid}/close", async (Guid id, SupportService s, CancellationToken ct) => { await s.CloseAsync(id, ct); return TypedResults.NoContent(); });
+        // Platform-admin only (checked in SupportService).
+        sp.MapGet("/admin", async (bool? includeClosed, SupportService s, CancellationToken ct) => TypedResults.Ok(await s.AdminListAsync(includeClosed ?? false, ct)));
+        sp.MapPost("/admin/{id:guid}/reply", async (Guid id, SupportReplyRequest r, SupportService s, CancellationToken ct) => TypedResults.Ok(await s.ReplyAsync(id, r, ct)));
+        sp.MapPost("/admin/{id:guid}/close", async (Guid id, SupportService s, CancellationToken ct) => { await s.AdminCloseAsync(id, ct); return TypedResults.NoContent(); });
 
         var b = api.MapGroup("/billing").WithTags("Billing");
         b.MapGet("/plans", () => TypedResults.Ok(BillingService.Plans())).AllowAnonymous();

@@ -1,6 +1,7 @@
 using HisobNavo.Application.Abstractions;
 using HisobNavo.Application.Assistant;
 using HisobNavo.Application.Billing;
+using HisobNavo.Application.Support;
 using HisobNavo.Application.Data;
 using HisobNavo.Application.Identity;
 using HisobNavo.Application.Inventory;
@@ -45,6 +46,7 @@ public static class DependencyInjection
         services.AddScoped<ReconciliationService>();
         services.AddScoped<AssistantService>();
         services.AddScoped<BillingService>();
+        services.AddScoped<SupportService>();
         services.AddScoped<SyncService>();
         services.AddScoped<ImportExportService>();
         return services;

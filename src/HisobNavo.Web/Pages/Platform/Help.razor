@@ -1,0 +1,35 @@
+@page "/help"
+@inherits AppPage
+
+<PageTitle>@T("help.title")</PageTitle>
+<PageHeader Title="@T("help.title")" Back="more" />
+<div class="content stack">
+    <input class="input search" type="search" placeholder="@T("help.search")" aria-label="@T("help.search")" value="@query" @oninput="e => query = e.Value?.ToString()" />
+    @if (Results.Count == 0)
+    {
+        <EmptyState Icon="🔎" Text="@T("common.empty")" />
+    }
+    else
+    {
+        <div class="list card" style="padding:0">
+            @foreach (var a in Results)
+            {
+                <details class="list-item help-article" open="@(Results.Count == 1)">
+                    <summary><span aria-hidden="true">@a.Icon</span> <strong>@T(a.TitleKey)</strong></summary>
+                    <p class="help-body">@T(a.BodyKey)</p>
+                </details>
+            }
+        </div>
+    }
+    <a class="card row" href="support">
+        <span aria-hidden="true">💬</span>
+        <span class="grow">@T("help.not_found")</span>
+        <span aria-hidden="true">›</span>
+    </a>
+</div>
+
+@code {
+    private string? query;
+
+    private IReadOnlyList<HelpArticles.Article> Results => HelpArticles.Search(Auth.Language, query);
+}

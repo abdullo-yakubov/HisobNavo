@@ -1,5 +1,5 @@
 // End-to-end business flow: register, switch UI to Russian, issue and repay a debt by card,
-// create a product and attach a photo, open a shift, sell at the POS (confirming the out-of-stock dialog), check sales.
+// create a product and attach a photo, open a shift, sell at the POS (confirming the out-of-stock dialog), check sales, search the help center and open a support ticket.
 const { run, settle, randomPhone } = require('./lib');
 
 run('flow', async ({ page, step, shot, BASE }) => {
@@ -113,7 +113,9 @@ run('flow', async ({ page, step, shot, BASE }) => {
 
     await page.goto(BASE + '/sales');
     await settle(page);
-    if (!/12[,.]50/.test(await page.locator('body').innerText())) throw new Error('sale 12,50 not in sales list');
+    // The list loads asynchronously after navigation: wait for it instead of checking once.
+    await page.waitForFunction(() => /12[,.]50/.test(document.body.innerText), null, { timeout: 10000 })
+      .catch(() => { throw new Error('sale 12,50 not in sales list'); });
     await shot('09-sales');
   });
 
@@ -121,5 +123,28 @@ run('flow', async ({ page, step, shot, BASE }) => {
     await page.goto(BASE + '/');
     await settle(page);
     await shot('10-dashboard');
+  });
+
+  await step('help-search', async () => {
+    await page.goto(BASE + '/help');
+    await settle(page);
+    await page.fill('input[type=search]', 'штрихкод');
+    const articles = page.locator('details.help-article');
+    if (await articles.count() !== 1) throw new Error('help search expected 1 article, got ' + await articles.count());
+    if (!/Продажи и смены/.test(await articles.first().innerText())) throw new Error('wrong help article');
+    await shot('11-help');
+  });
+
+  await step('support-ticket', async () => {
+    await page.goto(BASE + '/support');
+    await settle(page);
+    await page.fill('form input.input', 'Принтер чеков');
+    await page.fill('form textarea', 'Чек печатается пустым');
+    await page.click('form button[type=submit]');
+    await settle(page);
+    const ticket = page.locator('.ticket').filter({ hasText: 'Принтер чеков' });
+    await ticket.waitFor({ timeout: 10000 });
+    if (!/Открыто/.test(await ticket.innerText())) throw new Error('new ticket is not Open');
+    await shot('12-support');
   });
 }, { expectedHttp: [/^http 409 POST \/api\/v1\/sales$/] });

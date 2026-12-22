@@ -88,6 +88,7 @@ public partial class LocalizationTests
         { "inv.ts.", typeof(HisobNavo.Domain.Inventory.StockTransferStatus) },
         { "po.status.", typeof(HisobNavo.Domain.Inventory.PurchaseOrderStatus) },
         { "products.price_kind.", typeof(HisobNavo.Domain.Inventory.PriceKind) },
+        { "sp.status.", typeof(HisobNavo.Domain.Platform.SupportTicketStatus) },
     };
 
     /// <summary>Adding an enum member without translations must fail the build pipeline.</summary>

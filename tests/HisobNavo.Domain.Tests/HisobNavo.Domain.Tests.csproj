@@ -12,6 +12,7 @@
   <ItemGroup>
     <!-- UI dictionary is compiled in for key-coverage tests (Web is a WASM project and is not referenced). -->
     <Compile Include="..\..\src\HisobNavo.Web\Services\UiTexts.cs" Link="Linked\UiTexts.cs" />
+    <Compile Include="..\..\src\HisobNavo.Web\Services\HelpArticles.cs" Link="Linked\HelpArticles.cs" />
   </ItemGroup>
   <ItemGroup><Using Include="Xunit" /></ItemGroup>
 </Project>
